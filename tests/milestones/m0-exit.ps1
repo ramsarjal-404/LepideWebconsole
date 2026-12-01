@@ -45,7 +45,7 @@ $badCs = Join-Path $Root 'src\server\Lepide.Auditor\DeliberateBreak.cs'
 $projBackup = Get-Content $auditorProj -Raw
 # Adding a project reference rewrites the lock file of every project that depends on Auditor; keep them all.
 $lockBackups = @{}
-Get-ChildItem -Path $Root -Recurse -Filter packages.lock.json -File | Where-Object { $_.FullName -notmatch '\(bin|obj|node_modules)\' } |
+Get-ChildItem -Path $Root -Recurse -Filter packages.lock.json -File | Where-Object { $_.FullName -notmatch '\\(bin|obj|node_modules)\\' } |
     ForEach-Object { $lockBackups[$_.FullName] = [IO.File]::ReadAllText($_.FullName) }
 try {
     $broken = $projBackup.Replace('<ProjectReference Include="../Lepide.Infrastructure/Lepide.Infrastructure.csproj" />',
