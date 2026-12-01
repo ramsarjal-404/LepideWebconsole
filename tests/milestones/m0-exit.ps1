@@ -4,7 +4,7 @@
   and the module-boundary rule are each broken on purpose. Every deliberate break is undone in a finally block.
   Writes a result line per check and exits 1 if any check did not behave as required.
 #>
-$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Continue'  # native tools write warnings to stderr; results are judged by exit codes
 $Root = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 $Build = Join-Path $Root 'build.ps1'
 $results = New-Object System.Collections.Generic.List[object]
