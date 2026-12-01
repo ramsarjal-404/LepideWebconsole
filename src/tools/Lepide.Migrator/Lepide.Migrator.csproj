@@ -7,4 +7,8 @@
     <PackageReference Include="dbup-postgresql" />
     <PackageReference Include="Npgsql" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Scripts are embedded with their path under db/ as the resource name, e.g. "control/0001_control_plane.sql". -->
+    <EmbeddedResource Include="../../../db/**/*.sql" LogicalName="db/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

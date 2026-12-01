@@ -10,6 +10,8 @@ public sealed class CoreModule : IModule
 {
     public string Name => ModuleNames.Core;
 
+    public IReadOnlyList<PermissionDefinition> Permissions => Access.CorePermissions.All;
+
     public void AddServices(IServiceCollection services, IConfiguration configuration)
     {
     }

@@ -11,6 +11,7 @@
     <PackageReference Include="NSubstitute" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <ProjectReference Include="../../src/server/Lepide.Server/Lepide.Server.csproj" />
+    <ProjectReference Include="../../src/tools/Lepide.Admin/Lepide.Admin.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

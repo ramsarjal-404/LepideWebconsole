@@ -4,7 +4,10 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../Lepide.Migrator/Lepide.Migrator.csproj" />
+    <ProjectReference Include="../../server/Lepide.Server/Lepide.Server.csproj" />
     <PackageReference Include="Npgsql" />
+    <PackageReference Include="Otp.NET" />
   </ItemGroup>
 </Project>

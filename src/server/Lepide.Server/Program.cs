@@ -6,16 +6,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Host.UseWindowsService();
 builder.Host.UseSerilog((context, configuration) => configuration.ReadFrom.Configuration(context.Configuration).WriteTo.Console());
 
-IModule[] modules =
-[
-    new Lepide.Core.CoreModule(),
-    new Lepide.Auditor.AuditorModule(),
-    new Lepide.Trust.TrustModule(),
-    new Lepide.Identify.IdentifyModule(),
-    new Lepide.Protect.ProtectModule(),
-    new Lepide.Detect.DetectModule(),
-    new Lepide.Ai.AiModule(),
-];
+IModule[] modules = Lepide.Server.PlatformModules.Create();
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddOpenApi("v1");
