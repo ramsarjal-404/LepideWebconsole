@@ -1,0 +1,13 @@
+# Calls the same pipeline script the build machine runs (stack §1).
+# Unverified until a GitLab Windows runner with .NET 10, Node.js 20+ and PostgreSQL 17 exists.
+stages: [ci]
+
+ci:
+  stage: ci
+  tags: [windows]
+  script:
+    - powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 ci
+  artifacts:
+    when: always
+    paths:
+      - artifacts/test-results/

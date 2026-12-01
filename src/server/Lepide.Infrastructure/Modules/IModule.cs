@@ -1,0 +1,19 @@
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Lepide.Infrastructure.Modules;
+
+/// <summary>
+/// One per module. Registers the module's services and endpoints at start-up (stack §2).
+/// Permissions, settings, reports, dashboard parts, event handlers, jobs and actions are added here as they are built.
+/// </summary>
+public interface IModule
+{
+    string Name { get; }
+
+    void AddServices(IServiceCollection services, IConfiguration configuration);
+
+    /// <summary>Maps the module's endpoints under <c>/api/v1</c>.</summary>
+    void MapEndpoints(IEndpointRouteBuilder api);
+}

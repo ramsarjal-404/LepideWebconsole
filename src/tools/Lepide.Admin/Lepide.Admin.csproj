@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Lepide.Admin</RootNamespace>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Lepide.Migrator/Lepide.Migrator.csproj" />
+    <PackageReference Include="Npgsql" />
+  </ItemGroup>
+</Project>

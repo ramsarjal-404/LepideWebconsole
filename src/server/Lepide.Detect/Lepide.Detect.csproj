@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Lepide.Detect</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../Lepide.Contracts/Lepide.Contracts.csproj" />
+    <ProjectReference Include="../Lepide.Infrastructure/Lepide.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

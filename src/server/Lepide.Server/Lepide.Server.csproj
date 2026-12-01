@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <RootNamespace>Lepide.Server</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Lepide.Contracts/Lepide.Contracts.csproj" />
+    <ProjectReference Include="../Lepide.Infrastructure/Lepide.Infrastructure.csproj" />
+    <ProjectReference Include="../Lepide.Core/Lepide.Core.csproj" />
+    <ProjectReference Include="../Lepide.Auditor/Lepide.Auditor.csproj" />
+    <ProjectReference Include="../Lepide.Trust/Lepide.Trust.csproj" />
+    <ProjectReference Include="../Lepide.Identify/Lepide.Identify.csproj" />
+    <ProjectReference Include="../Lepide.Protect/Lepide.Protect.csproj" />
+    <ProjectReference Include="../Lepide.Detect/Lepide.Detect.csproj" />
+    <ProjectReference Include="../Lepide.Ai/Lepide.Ai.csproj" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Serilog.AspNetCore" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" />
+  </ItemGroup>
+</Project>

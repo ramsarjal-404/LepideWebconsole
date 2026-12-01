@@ -1,0 +1,12 @@
+bin/
+obj/
+node_modules/
+dist/
+*.user
+.vs/
+TestResults/
+artifacts/
+playwright-report/
+test-results/
+*.local.json
+src/server/Lepide.Server/wwwroot/

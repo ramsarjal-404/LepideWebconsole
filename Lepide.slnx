@@ -1,0 +1,43 @@
+<Solution>
+  <Folder Name="/src/" />
+  <Folder Name="/src/collector/">
+    <Project Path="src/collector/Lepide.Collector.ActiveDirectory/Lepide.Collector.ActiveDirectory.csproj" />
+    <Project Path="src/collector/Lepide.Collector.EntraId/Lepide.Collector.EntraId.csproj" />
+    <Project Path="src/collector/Lepide.Collector.FileServer/Lepide.Collector.FileServer.csproj" />
+    <Project Path="src/collector/Lepide.Collector.Microsoft365/Lepide.Collector.Microsoft365.csproj" />
+    <Project Path="src/collector/Lepide.Collector/Lepide.Collector.csproj" />
+  </Folder>
+  <Folder Name="/src/server/">
+    <Project Path="src/server/Lepide.Ai/Lepide.Ai.csproj" />
+    <Project Path="src/server/Lepide.Auditor/Lepide.Auditor.csproj" />
+    <Project Path="src/server/Lepide.Contracts/Lepide.Contracts.csproj" />
+    <Project Path="src/server/Lepide.Core/Lepide.Core.csproj" />
+    <Project Path="src/server/Lepide.Detect/Lepide.Detect.csproj" />
+    <Project Path="src/server/Lepide.Identify/Lepide.Identify.csproj" />
+    <Project Path="src/server/Lepide.Infrastructure/Lepide.Infrastructure.csproj" />
+    <Project Path="src/server/Lepide.Protect/Lepide.Protect.csproj" />
+    <Project Path="src/server/Lepide.Server/Lepide.Server.csproj" />
+    <Project Path="src/server/Lepide.Trust/Lepide.Trust.csproj" />
+  </Folder>
+  <Folder Name="/src/shared/">
+    <Project Path="src/shared/Lepide.Classification/Lepide.Classification.csproj" />
+  </Folder>
+  <Folder Name="/src/tools/">
+    <Project Path="src/tools/Lepide.Admin/Lepide.Admin.csproj" />
+    <Project Path="src/tools/Lepide.LicenceIssuer/Lepide.LicenceIssuer.csproj" />
+    <Project Path="src/tools/Lepide.Migrator/Lepide.Migrator.csproj" />
+  </Folder>
+  <Folder Name="/tests/" />
+  <Folder Name="/tests/architecture/">
+    <Project Path="tests/architecture/Lepide.Tests.Architecture.csproj" />
+  </Folder>
+  <Folder Name="/tests/contract/">
+    <Project Path="tests/contract/Lepide.Tests.Contract.csproj" />
+  </Folder>
+  <Folder Name="/tests/integration/">
+    <Project Path="tests/integration/Lepide.Tests.Integration.csproj" />
+  </Folder>
+  <Folder Name="/tests/unit/">
+    <Project Path="tests/unit/Lepide.Tests.Unit.csproj" />
+  </Folder>
+</Solution>

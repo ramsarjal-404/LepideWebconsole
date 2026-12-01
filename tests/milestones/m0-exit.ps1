@@ -1,0 +1,74 @@
+<#
+.SYNOPSIS
+  M0 exit test (build order, M0): build.ps1 ci is green on the skeleton, and turns red when the style lint rule
+  and the module-boundary rule are each broken on purpose. Every deliberate break is undone in a finally block.
+  Writes a result line per check and exits 1 if any check did not behave as required.
+#>
+$ErrorActionPreference = 'Stop'
+$Root = Resolve-Path (Join-Path $PSScriptRoot '..\..')
+$Build = Join-Path $Root 'build.ps1'
+$results = New-Object System.Collections.Generic.List[object]
+
+function Invoke-Build([string]$Stage) {
+    $output = & powershell -NoProfile -ExecutionPolicy Bypass -File $Build $Stage *>&1 | Out-String
+    return [pscustomobject]@{ Code = $LASTEXITCODE; Output = $output }
+}
+
+function Add-Result([string]$Check, [bool]$Ok, [string]$Evidence) {
+    $results.Add([pscustomobject]@{ Check = $Check; Result = $(if ($Ok) { 'passed' } else { 'FAILED' }); Evidence = $Evidence })
+}
+
+# 1. Green on the skeleton.
+$ci = Invoke-Build 'ci'
+Add-Result 'build.ps1 ci is green on the skeleton' ($ci.Code -eq 0) "exit $($ci.Code)"
+if ($ci.Code -ne 0) { Write-Host $ci.Output }
+
+# 2. Style lint rule broken on purpose: a hex colour and a stylesheet in the web source.
+$badTsx = Join-Path $Root 'src\web\src\app\DeliberateBreak.tsx'
+$badCss = Join-Path $Root 'src\web\src\app\deliberate-break.css'
+try {
+    Set-Content -Path $badTsx -Encoding utf8 -Value "export const deliberateBreak = { color: '#c0ffee' };"
+    Set-Content -Path $badCss -Encoding utf8 -Value '.deliberate { color: red; }'
+    $lint = Invoke-Build 'lint'
+    $ok = $lint.Code -ne 0 -and $lint.Output -match 'no-hex-colour' -and $lint.Output -match 'no-stylesheet' -and $lint.Output -match "Stage 'lint' FAILED"
+    Add-Result 'lint stage turns red when the style rule is broken' $ok "exit $($lint.Code); findings: $([regex]::Matches($lint.Output, 'no-hex-colour|no-stylesheet').Value -join ', ')"
+}
+finally {
+    Remove-Item $badTsx, $badCss -ErrorAction SilentlyContinue
+}
+$lintAfter = Invoke-Build 'lint'
+Add-Result 'lint stage is green again after the break is removed' ($lintAfter.Code -eq 0) "exit $($lintAfter.Code)"
+
+# 3. Module-boundary rule broken on purpose: Auditor references Trust (compiles, so only the rule can catch it).
+$auditorProj = Join-Path $Root 'src\server\Lepide.Auditor\Lepide.Auditor.csproj'
+$auditorLock = Join-Path $Root 'src\server\Lepide.Auditor\packages.lock.json'
+$badCs = Join-Path $Root 'src\server\Lepide.Auditor\DeliberateBreak.cs'
+$projBackup = Get-Content $auditorProj -Raw
+$lockBackup = Get-Content $auditorLock -Raw
+try {
+    $broken = $projBackup.Replace('<ProjectReference Include="../Lepide.Infrastructure/Lepide.Infrastructure.csproj" />',
+        "<ProjectReference Include=`"../Lepide.Infrastructure/Lepide.Infrastructure.csproj`" />`n    <ProjectReference Include=`"../Lepide.Trust/Lepide.Trust.csproj`" />")
+    [IO.File]::WriteAllText($auditorProj, $broken)
+    Set-Content -Path $badCs -Encoding utf8 -Value 'namespace Lepide.Auditor; internal static class DeliberateBreak { internal static string Name => new Lepide.Trust.TrustModule().Name; }'
+    & dotnet restore (Join-Path $Root 'Lepide.slnx') --nologo --force-evaluate *>&1 | Out-Null
+    $build = Invoke-Build 'build'
+    $arch = Invoke-Build 'architecture'
+    $ok = $build.Code -eq 0 -and $arch.Code -ne 0 -and $arch.Output -match 'Lepide.Auditor depends on another module|Lepide.Auditor references Lepide.Trust'
+    Add-Result 'architecture stage turns red when a module references another module (build still green)' $ok "build exit $($build.Code); architecture exit $($arch.Code)"
+}
+finally {
+    [IO.File]::WriteAllText($auditorProj, $projBackup)
+    [IO.File]::WriteAllText($auditorLock, $lockBackup)
+    Remove-Item $badCs -ErrorAction SilentlyContinue
+    & dotnet restore (Join-Path $Root 'Lepide.slnx') --nologo --locked-mode *>&1 | Out-Null
+}
+
+# 4. Green again after both breaks are removed.
+$ciAfter = Invoke-Build 'ci'
+Add-Result 'build.ps1 ci is green again after both breaks are removed' ($ciAfter.Code -eq 0) "exit $($ciAfter.Code)"
+
+$results | Format-Table -AutoSize -Wrap | Out-String -Width 200 | Write-Host
+$status = & git -C $Root status --porcelain
+if ($status) { Write-Host "Working tree after the exit test (should match before):`n$($status -join "`n")" }
+if ($results.Result -contains 'FAILED') { exit 1 }
+exit 0
