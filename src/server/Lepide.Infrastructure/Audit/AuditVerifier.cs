@@ -232,7 +232,7 @@ public sealed class AuditVerifier(AuditChain chain, ControlPlane controlPlane, I
         await using (var command = new NpgsqlCommand("""
             select id, seq, hash from core.audit_log_checkpoints
             where kind = 'verification' and result = 'ok' and anchored_at is null and hash is not null
-            order by created_at desc limit 1
+            order by ordinal desc limit 1
             """, connection))
         await using (var reader = await command.ExecuteReaderAsync(ct))
         {
@@ -268,7 +268,7 @@ public sealed class AuditVerifier(AuditChain chain, ControlPlane controlPlane, I
     {
         await using var command = new NpgsqlCommand("""
             select result, first_bad_seq, reason, seq, created_at from core.audit_log_checkpoints
-            where kind = 'verification' order by created_at desc limit 1
+            where kind = 'verification' order by ordinal desc limit 1
             """, connection);
         await using var reader = await command.ExecuteReaderAsync(ct);
         return await reader.ReadAsync(ct)

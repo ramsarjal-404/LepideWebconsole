@@ -11,6 +11,16 @@ builder.Host.UseSerilog((context, configuration) => configuration.ReadFrom.Confi
 
 IModule[] modules = Lepide.Server.PlatformModules.Create();
 
+#if LEPIDE_DEVELOPMENT_LICENCE
+// The Testing build's clock can be moved forward by POST /api/v1/testing/advance-time (core.md §9.14).
+if (builder.Environment.IsEnvironment("Testing"))
+{
+    var clock = new Lepide.Infrastructure.Testing.TestingTimeProvider();
+    builder.Services.AddSingleton<TimeProvider>(clock);
+    builder.Services.AddSingleton<Lepide.Infrastructure.Testing.IAdvanceableClock>(clock);
+}
+#endif
+
 builder.Services.AddLepidePlatform();
 builder.Services.AddOpenApi("v1");
 builder.Services.AddProblemDetails();
@@ -38,6 +48,11 @@ api.MapGet("/health", () => Results.Ok(new HealthResponse("ok", PlatformServices
 foreach (var module in modules)
 {
     module.MapEndpoints(api);
+}
+
+if (app.Services.GetRequiredService<TestingSwitches>().Enabled)
+{
+    Lepide.Infrastructure.Testing.TestingHooks.Map(api);
 }
 
 // An unknown API address is a 404 problem (API §1.4); only other addresses fall back to the web application.

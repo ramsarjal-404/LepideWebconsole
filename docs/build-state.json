@@ -18,13 +18,14 @@
         "platform audit log, part 1: RFC 8785 canonical writer, keyed chain append in the request's tenant session, verification and anchoring (TC-CORE-17, 18, 19, 20, 22, 23)",
         "sign-in: settings registry (read), outbox writer, request authentication (session cookie, pre-auth ticket, API key lookup), CSRF and Origin rules, IP allow list, access enforcement filter and audit-entry rule, password sign-in with lockout and the built-in administrator's per-address throttle, temporary-password replacement, TOTP enrolment and verification, recovery codes, step-up, password change, sign-out, GET /session (TC-CORE-03, 05, 06, 07, 08, 09, 11 part, 39, 42 part)",
         "access: members list (paged on the server), add local user with temporary password and reactivation of a removed account, change role and scope, remove (soft delete), rename, disable/enable, password and second-factor reset, unlock; roles and permission catalogue; API keys create/rotate/revoke with expiry; no-escalation rule with failures audited; built-in administrator and self protections; idempotency keys (TC-CORE-02, 12 part, 13, 14 part, 15 part, 16, 25, 47, 57 part)",
-        "settings: GET/PUT/PATCH /settings with per-key write permission, versions, validation, before/after audit and changed_by_user_ids (user, or an API key's creator and last rotator); IP allow list lock-out rule; Application URL change in three ordered steps with the start-up reconciler; POST /application-url/check; GET /retention/partitions (empty until Auditor, M3) (TC-CORE-34 part, 39 part, 60 part, 61)"
+        "settings: GET/PUT/PATCH /settings with per-key write permission, versions, validation, before/after audit and changed_by_user_ids (user, or an API key's creator and last rotator); IP allow list lock-out rule; Application URL change in three ordered steps with the start-up reconciler; POST /application-url/check; GET /retention/partitions (empty until Auditor, M3) (TC-CORE-34 part, 39 part, 60 part, 61)",
+        "jobs: IJobScheduler (idempotent enqueue, schedules), job engine (SKIP LOCKED take, 5-minute lease renewed each minute, retries after 1/5/15 minutes, time limit, cancellation at progress writes), schedule evaluation with Cronos (a missed run runs once), outbox dispatcher (per-handler deliveries, back-off over about 24 hours, dead-lettering with core.event.dead_lettered.v1, event inbox), one host loop over all tenants with a shared pool of 4 and a fairness cap; GET /jobs, GET /jobs/{id}, POST /jobs/{id}/cancel; Core jobs sessions/jobs cleanup, secrets sweep, audit log verify/anchor/prune with their schedules; GET /audit-log/integrity; chain_broken event and verification_failed entry; Testing hooks advance-time and run-job (TC-CORE-18 rest, 30, 46, 49, 63, 64)"
       ],
       "slicesPlanned": [
         "access, carried: POST /role-assignments for directory users and groups and GET /directory-search (need core.identities, M2); TC-CORE-12 and 15(c) for groups (M2); approver cooling-off facts approver_since and core.user.approver_changed.v1 (need the action framework's approving permissions, M8; created_at, created_by and last_admin_reset_at are already recorded); core.actions.new_approver_wait_hours: a lowered value applies only after the old wait has passed, and lowering publishes core.user.approver_changed.v1 (M8, with its only reader, the action framework)",
-        "platform audit log, part 2: verify/anchor/prune jobs (needs the job engine), integrity endpoint, chain_broken event and audit entry (rest of TC-CORE-18), TC-CORE-24 over every mutating endpoint, create-tenant's core.tenant.created entry",
+        "audit log, rest: GET /audit-log and /audit-log/{seq}; TC-CORE-24 (every mutating endpoint once, one entry per changed item); create-tenant's core.tenant.created entry; the 48-hour 'could not run' entry of core.audit_log.verify",
         "HTTPS-only listening and self-signed certificate (M0-R7); OpenAPI document access (M0-R13)",
-        "licence and entitlements with the development licence (tests/fixtures/licences/development.lic); jobs, schedules, outbox dispatcher; Testing hooks advance-time, run-job and entitlements; IOutboundDestinationGuard (TC-CORE-51)",
+        "licence and entitlements with the development licence (tests/fixtures/licences/development.lic), IModuleGate from entitlements, Testing entitlements hook; core.licence.meter and core.licence.check jobs; IOutboundDestinationGuard (TC-CORE-51); TC-CORE-31 (fairness across tenants and suspension, measured) ",
         "web: console shell and session; screens sign in, home, general settings, role management, logs, application URL; Playwright",
         "GT-10 tenant isolation suite; M1 exit test; independent review; M1 report"
       ],
@@ -45,7 +46,11 @@
         "D-M1-14: a repeat answered from its Idempotency-Key is exempt from the audit-entry rule at run time, because it changes nothing (core.md 9.11 lists no such exemption)",
         "D-M1-15: until IOutboundDestinationGuard (core.md 9.15) is built later in M1, POST /application-url/check refuses only link-local and cloud metadata addresses (the self-hosted profile's rule)",
         "D-M1-16: the Application URL reconciler logs and lets the server start when it cannot reach the control plane; it is a repair, not a gate",
-        "D-M1-17: a setting write by a caller holding neither write permission of the key is 403 forbidden.permission; by an API key on a key whose write permission no key can hold, 403 forbidden.interactive_only"
+        "D-M1-17: a setting write by a caller holding neither write permission of the key is 403 forbidden.permission; by an API key on a key whose write permission no key can hold, 403 forbidden.interactive_only",
+        "D-M1-18: the job host loop can be turned off with Jobs:Run = false; the integration suite turns it off and drives the engine one pass at a time, and one test runs the loop as production does",
+        "D-M1-19: a job's error stored in core.jobs.error carries a category (the exception type or time_limit) and a fixed message; details go to the diagnostic log only",
+        "D-M1-20: outbox back-off after attempts 1 to 9 is 1, 5, 15, 30 minutes, 1, 2, 4, 6 and 10 hours (about 24 hours in all, API 2.1)",
+        "D-M1-21: core.audit_log_checkpoints gets an insertion ordinal (migration 0005); 'the last verification' and 'the newest unanchored checkpoint' are read by it, not by created_at, which two runs can share"
       ]
     }
   },
@@ -57,7 +62,7 @@
       "unitServer": 32,
       "unitWeb": 19,
       "architecture": 20,
-      "integration": 82,
+      "integration": 95,
       "contract": 1
     },
     "skipped": [
@@ -92,6 +97,13 @@
       "summary": "AuditCanonicalWriter threw on JSON values built by the serializer (any request-bound value in audit details gave a 500)",
       "fixedIn": "M1 settings slice",
       "evidence": "tests/unit/Audit/AuditCanonicalWriterTests.cs Details_holding_values_deserialised_from_a_request_body_are_written (failed before the fix)"
+    },
+    {
+      "id": "M1-D2",
+      "severity": 3,
+      "summary": "GET /audit-log/integrity could report an older verification when two shared a timestamp",
+      "fixedIn": "M1 jobs slice",
+      "evidence": "tests/integration/Audit/AuditJobsTests.cs (failed before migration 0005)"
     }
   ]
 }

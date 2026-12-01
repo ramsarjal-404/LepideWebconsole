@@ -40,6 +40,12 @@ public static class PlatformServices
         services.TryAddSingleton<TestingSwitches>();
         services.TryAddScoped<Data.TenantSession>();
         services.TryAddScoped<Data.IdempotencyStore>();
+        services.TryAddScoped<IJobScheduler, Jobs.JobScheduler>();
+        services.TryAddSingleton<Jobs.JobEngine>();
+        services.TryAddSingleton<Jobs.OutboxDispatcher>();
+        services.TryAddSingleton<Jobs.IModuleGate, Jobs.AllModulesGate>();
+        services.TryAddSingleton<Jobs.JobHost>();
+        services.AddHostedService(sp => sp.GetRequiredService<Jobs.JobHost>());
         services.TryAddScoped<IAuditLog>(sp => sp.GetRequiredService<Data.TenantSession>());
         services.TryAddScoped<IEventPublisher>(sp => sp.GetRequiredService<Data.TenantSession>());
         services.TryAddSingleton<Settings.SettingsRegistry>();

@@ -37,6 +37,9 @@ public class ServerFixture : IAsyncLifetime
     /// <summary>False for an installation with one tenant only (the Application URL can be changed in the console only then).</summary>
     protected virtual bool WithSecondTenant => true;
 
+    /// <summary>The background job loop is off unless a fixture turns it on: tests drive the engine one pass at a time.</summary>
+    protected virtual bool RunJobLoop => false;
+
     public async Task InitializeAsync()
     {
         Installation = await TestInstallation.CreateAsync("Tenant A Ltd", "https://" + HostA);
@@ -51,12 +54,19 @@ public class ServerFixture : IAsyncLifetime
         Factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Testing");
+            builder.UseSetting("Jobs:Run", RunJobLoop ? "true" : "false");
             builder.ConfigureLogging(logging => logging.AddProvider(Logs));
             builder.ConfigureTestServices(services =>
             {
                 services.AddSingleton(Installation.Config);
                 services.AddSingleton(Installation.MasterKey);
                 services.AddSingleton<TimeProvider>(Time);
+                services.AddSingleton<Lepide.Infrastructure.Testing.IAdvanceableClock>(new FakeClock(Time));
+                services.AddScoped<Lepide.Contracts.Platform.IJobHandler, TestJobs.Flaky>();
+                services.AddScoped<Lepide.Contracts.Platform.IJobHandler, TestJobs.Counted>();
+                services.AddScoped<Lepide.Contracts.Platform.IJobHandler, TestJobs.CancellableJob>();
+                services.AddScoped<Lepide.Contracts.Platform.IEventHandler, TestJobs.AlwaysFails>();
+                services.AddScoped<Lepide.Contracts.Platform.IEventHandler, TestJobs.Records>();
             });
         });
     }
@@ -79,4 +89,10 @@ public class ServerFixture : IAsyncLifetime
 public sealed class SingleTenantServerFixture : ServerFixture
 {
     protected override bool WithSecondTenant => false;
+}
+
+/// <summary>A server whose background job loop runs, as in production.</summary>
+public sealed class JobLoopServerFixture : ServerFixture
+{
+    protected override bool RunJobLoop => true;
 }

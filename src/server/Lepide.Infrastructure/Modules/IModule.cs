@@ -18,6 +18,9 @@ public interface IModule
     /// <summary>Tenant settings the module registers (core.md §8.1).</summary>
     IReadOnlyList<SettingDefinition> Settings => [];
 
+    /// <summary>Schedules the module keeps in every tenant (core.md §7).</summary>
+    IReadOnlyList<Lepide.Contracts.Platform.ScheduleDefinition> Schedules => [];
+
     void AddServices(IServiceCollection services, IConfiguration configuration);
 
     /// <summary>Maps the module's endpoints under <c>/api/v1</c>.</summary>

@@ -14,8 +14,16 @@ public sealed class CoreModule : IModule
 
     public IReadOnlyList<SettingDefinition> Settings => Lepide.Core.Settings.CoreSettings.All;
 
+    public IReadOnlyList<Lepide.Contracts.Platform.ScheduleDefinition> Schedules => Jobs.CoreJobTypes.Schedules;
+
     public void AddServices(IServiceCollection services, IConfiguration configuration)
     {
+        services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Jobs.AuditLogVerifyJob>();
+        services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Jobs.AuditLogAnchorJob>();
+        services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Jobs.AuditLogPruneJob>();
+        services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Jobs.SessionsCleanupJob>();
+        services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Jobs.JobsCleanupJob>();
+        services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Jobs.SecretsSweepJob>();
         services.AddSingleton<Auth.AccessEvaluator>();
         services.AddSingleton<Auth.SecondFactor>();
         services.AddSingleton<Auth.SignInRateLimiter>();
@@ -33,5 +41,6 @@ public sealed class CoreModule : IModule
         Access.RolesEndpoints.Map(api);
         Access.ApiKeysEndpoints.Map(api);
         Lepide.Core.Settings.SettingsEndpoints.Map(api);
+        Jobs.JobsEndpoints.Map(api);
     }
 }
