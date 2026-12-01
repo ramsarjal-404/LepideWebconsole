@@ -15,12 +15,13 @@
       "status": "in_progress",
       "slicesFinished": [
         "database foundation: migrations (control, core access, audit log, platform services), Lepide.Admin init/create-tenant/list-tenants with clean-up on failure, master key (DPAPI), wrapped tenant keys, secret vault, tenant-keyed cache factory, access catalogue sync, tenant resolution by host (TC-CORE-21, TC-CORE-32, part of TC-CORE-42)",
-        "platform audit log, part 1: RFC 8785 canonical writer, keyed chain append in the request's tenant session, verification and anchoring (TC-CORE-17, 18, 19, 20, 22, 23)"
+        "platform audit log, part 1: RFC 8785 canonical writer, keyed chain append in the request's tenant session, verification and anchoring (TC-CORE-17, 18, 19, 20, 22, 23)",
+        "sign-in: settings registry (read), outbox writer, request authentication (session cookie, pre-auth ticket, API key lookup), CSRF and Origin rules, IP allow list, access enforcement filter and audit-entry rule, password sign-in with lockout and the built-in administrator's per-address throttle, temporary-password replacement, TOTP enrolment and verification, recovery codes, step-up, password change, sign-out, GET /session (TC-CORE-03, 05, 06, 07, 08, 09, 11 part, 39, 42 part)"
       ],
       "slicesPlanned": [
-        "platform audit log, part 2: verify/anchor/prune jobs (needs the job engine), integrity endpoint, chain_broken event and audit entry (rest of TC-CORE-18), audit-entry request filter (TC-CORE-24), create-tenant's core.tenant.created entry",
-        "sign-in: password, lockout and throttles, pre-auth tickets, TOTP enrolment and verification, recovery codes, sessions, CSRF, IP allow list, HTTPS only (M0-R7)",
-        "access: endpoint access enforcement (M0-R4), roles, users, role assignments, no-escalation rule, API keys, /session",
+        "platform audit log, part 2: verify/anchor/prune jobs (needs the job engine), integrity endpoint, chain_broken event and audit entry (rest of TC-CORE-18), TC-CORE-24 over every mutating endpoint, create-tenant's core.tenant.created entry",
+        "HTTPS-only listening and self-signed certificate (M0-R7); OpenAPI document access (M0-R13)",
+        "access: TC-CORE-02 authorisation matrix, roles, users, role assignments, no-escalation rule, API keys, /session",
         "settings registry and endpoints; entitlements with the development licence; jobs, schedules and outbox; Testing build hooks",
         "web: console shell and session; screens sign in, home, general settings, role management, logs, application URL; Playwright",
         "GT-10 tenant isolation suite; M1 exit test; independent review; M1 report"
@@ -29,7 +30,11 @@
         "D-M1-01: data access uses Npgsql with hand-written SQL, not EF Core (stack 1 says EF Core for ordinary reads and writes); reversal cost medium; to be confirmed in the M1 report",
         "D-M1-02: every assembly is marked Windows-only (stack 5)",
         "D-M1-03: core.address_throttle table holds the built-in administrator's per-address failure count (core.md 9.2 names no table)",
-        "D-M1-04: roles.built_in_key identifies built-in roles; test installations use their own database prefix and role names (server.json holds the role names)"
+        "D-M1-04: roles.built_in_key identifies built-in roles; test installations use their own database prefix and role names (server.json holds the role names)",
+        "D-M1-05: POST /auth/sign-in is exempt from the audit-entry rule on success (it creates only a five-minute ticket); the sign-in is audited at completion (core.user.signed_in) or failure (core.user.sign_in_failed). core.md 9.11 lists no such exemption",
+        "D-M1-06: recovery-code hashes and the anti-forgery token use per-tenant keys derived (HMAC) from the tenant's vault key rather than separate vault rows",
+        "D-M1-07: until A-CORE-12 (licence of the breached-password list) is settled, a short list of common passwords is shipped; the check is the same",
+        "D-M1-08: an anonymous or pre-sign-in POST with no Origin header is accepted (only browsers send Origin, and a cross-site browser POST always carries one); a mismatched Origin is refused"
       ]
     }
   },
@@ -41,7 +46,7 @@
       "unitServer": 30,
       "unitWeb": 19,
       "architecture": 20,
-      "integration": 31,
+      "integration": 48,
       "contract": 1
     },
     "skipped": [
@@ -52,7 +57,7 @@
     {
       "id": "M0-R4",
       "severity": 3,
-      "summary": "Endpoint access declarations are not enforced",
+      "summary": "Endpoint access declarations: enforced since the sign-in slice (AccessEnforcementFilter, fails closed); the authorisation matrix test TC-CORE-02 is still to come",
       "fixBy": "M1"
     },
     {

@@ -15,6 +15,9 @@ public interface IModule
     /// <summary>Permissions the module registers, and which built-in roles hold each (core.md §5, §9.6).</summary>
     IReadOnlyList<PermissionDefinition> Permissions => [];
 
+    /// <summary>Tenant settings the module registers (core.md §8.1).</summary>
+    IReadOnlyList<SettingDefinition> Settings => [];
+
     void AddServices(IServiceCollection services, IConfiguration configuration);
 
     /// <summary>Maps the module's endpoints under <c>/api/v1</c>.</summary>

@@ -34,9 +34,15 @@ public static class PlatformServices
         services.TryAddScoped<TenantContext>();
         services.TryAddScoped<ITenantDatabase, TenantDatabase>();
         services.TryAddScoped<ISecretVault, SecretVault>();
-        services.TryAddScoped<ICurrentActor, Security.CurrentActor>();
+        services.TryAddScoped<Security.CurrentActor>();
+        services.TryAddScoped<ICurrentActor>(sp => sp.GetRequiredService<Security.CurrentActor>());
+        services.TryAddScoped<Caller>();
+        services.TryAddSingleton<TestingSwitches>();
         services.TryAddScoped<Data.TenantSession>();
         services.TryAddScoped<IAuditLog>(sp => sp.GetRequiredService<Data.TenantSession>());
+        services.TryAddScoped<IEventPublisher>(sp => sp.GetRequiredService<Data.TenantSession>());
+        services.TryAddSingleton<Settings.SettingsRegistry>();
+        services.TryAddScoped<ISettings, Settings.TenantSettings>();
         return services;
     }
 }

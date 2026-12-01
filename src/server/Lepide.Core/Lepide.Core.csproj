@@ -4,6 +4,8 @@
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Otp.NET" />
+    <PackageReference Include="Npgsql" />
     <ProjectReference Include="../Lepide.Contracts/Lepide.Contracts.csproj" />
     <ProjectReference Include="../Lepide.Infrastructure/Lepide.Infrastructure.csproj" />
   </ItemGroup>

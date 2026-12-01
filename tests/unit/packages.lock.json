@@ -347,7 +347,9 @@
         "type": "Project",
         "dependencies": {
           "Lepide.Contracts": "[1.0.0, )",
-          "Lepide.Infrastructure": "[1.0.0, )"
+          "Lepide.Infrastructure": "[1.0.0, )",
+          "Npgsql": "[10.0.4, )",
+          "Otp.NET": "[1.4.1, )"
         }
       },
       "lepide.infrastructure": {
