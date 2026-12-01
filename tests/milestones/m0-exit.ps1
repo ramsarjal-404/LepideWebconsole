@@ -7,11 +7,22 @@
 $ErrorActionPreference = 'Continue'  # native tools write warnings to stderr; results are judged by exit codes
 $Root = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 $Build = Join-Path $Root 'build.ps1'
+$Log = Join-Path $Root 'artifacts\m0-exit-detail.log'
+New-Item -ItemType Directory -Force (Split-Path $Log) | Out-Null
+Set-Content -Path $Log -Value "M0 exit test $(Get-Date -Format o)"
 $results = New-Object System.Collections.Generic.List[object]
 
 function Invoke-Build([string]$Stage) {
-    $output = & powershell -NoProfile -ExecutionPolicy Bypass -File $Build $Stage *>&1 | Out-String
-    return [pscustomobject]@{ Code = $LASTEXITCODE; Output = $output }
+    # Start-Process with files, not a pipe: Windows PowerShell mangles nested stderr streams and exit codes.
+    $out = [IO.Path]::GetTempFileName(); $err = [IO.Path]::GetTempFileName()
+    try {
+        $p = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$Build`"", $Stage) `
+            -RedirectStandardOutput $out -RedirectStandardError $err -NoNewWindow -Wait -PassThru
+        $text = ([IO.File]::ReadAllText($out)) + ([IO.File]::ReadAllText($err))
+        Add-Content -Path $Log -Value "----- build.ps1 $Stage (exit $($p.ExitCode)) -----`n$text"
+        return [pscustomobject]@{ Code = $p.ExitCode; Output = $text }
+    }
+    finally { Remove-Item $out, $err -ErrorAction SilentlyContinue }
 }
 
 function Add-Result([string]$Check, [bool]$Ok, [string]$Evidence) {
