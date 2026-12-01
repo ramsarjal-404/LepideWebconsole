@@ -14,7 +14,7 @@ namespace Lepide.Tests.Integration.Infrastructure;
 /// A running server over a throwaway installation with two tenants on two hosts (GT-10 needs two): tenant A on <c>a.lab.lepide.test</c>,
 /// tenant B on <c>b.lab.lepide.test</c>. Time is a <see cref="FakeTimeProvider"/> the tests can move.
 /// </summary>
-public sealed class ServerFixture : IAsyncLifetime
+public class ServerFixture : IAsyncLifetime
 {
     public const string HostA = "a.lab.lepide.test";
     public const string HostB = "b.lab.lepide.test";
@@ -34,12 +34,18 @@ public sealed class ServerFixture : IAsyncLifetime
 
     public CapturedLogs Logs { get; } = new();
 
+    /// <summary>False for an installation with one tenant only (the Application URL can be changed in the console only then).</summary>
+    protected virtual bool WithSecondTenant => true;
+
     public async Task InitializeAsync()
     {
         Installation = await TestInstallation.CreateAsync("Tenant A Ltd", "https://" + HostA);
-        var b = await Installation.NewProvisioning().CreateTenantAsync("Tenant B Ltd", TestInstallation.AdminEmail, null, "https://" + HostB, CancellationToken.None);
-        TenantB = b.Tenant;
-        AdminPasswordB = b.AdminTemporaryPassword!;
+        if (WithSecondTenant)
+        {
+            var b = await Installation.NewProvisioning().CreateTenantAsync("Tenant B Ltd", TestInstallation.AdminEmail, null, "https://" + HostB, CancellationToken.None);
+            TenantB = b.Tenant;
+            AdminPasswordB = b.AdminTemporaryPassword!;
+        }
         TenantA = (await Installation.NewProvisioning().ListTenantsAsync(CancellationToken.None)).Single(t => t.Tenant.Id == Installation.Init.TenantId).Tenant;
 
         Factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
@@ -67,4 +73,10 @@ public sealed class ServerFixture : IAsyncLifetime
         await Factory.DisposeAsync();
         await Installation.DisposeAsync();
     }
+}
+
+/// <summary>A server over an installation with tenant A only.</summary>
+public sealed class SingleTenantServerFixture : ServerFixture
+{
+    protected override bool WithSecondTenant => false;
 }

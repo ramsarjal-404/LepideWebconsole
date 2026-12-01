@@ -97,11 +97,9 @@ public static class AuditCanonicalWriter
 
     private static void WriteValue(StringBuilder builder, JsonValue value)
     {
-        var element = value.GetValue<object>() switch
-        {
-            JsonElement e => e,
-            _ => JsonSerializer.SerializeToElement(value),
-        };
+        // Every kind of JsonValue (JsonElement-backed, serializer-built or made from a CLR value) can give its JsonElement this way;
+        // GetValue<object>() cannot, for the serializer's own node types.
+        var element = value.TryGetValue<JsonElement>(out var e) ? e : JsonSerializer.SerializeToElement(value);
 
         switch (element.ValueKind)
         {

@@ -22,6 +22,8 @@ public sealed class CoreModule : IModule
         services.AddScoped<Auth.CoreRequestAuthenticator>();
         services.AddScoped<Lepide.Infrastructure.Security.IRequestAuthenticator>(sp => sp.GetRequiredService<Auth.CoreRequestAuthenticator>());
         services.AddScoped<Auth.SignInFlow>();
+        services.AddSingleton<Lepide.Core.Settings.ApplicationUrlReconciler>();
+        services.AddHostedService(sp => sp.GetRequiredService<Lepide.Core.Settings.ApplicationUrlReconciler>());
     }
 
     public void MapEndpoints(IEndpointRouteBuilder api)
@@ -30,5 +32,6 @@ public sealed class CoreModule : IModule
         Access.MembersEndpoints.Map(api);
         Access.RolesEndpoints.Map(api);
         Access.ApiKeysEndpoints.Map(api);
+        Lepide.Core.Settings.SettingsEndpoints.Map(api);
     }
 }

@@ -76,6 +76,8 @@ public sealed class TestInstallation : IAsyncDisposable
         return connection;
     }
 
+    public Task<NpgsqlConnection> OpenControlAsOwnerAsync() => OpenAsOwnerAsync(Config.ControlDatabase);
+
     public async Task<NpgsqlConnection> OpenAsAppAsync(string database)
     {
         var connection = new NpgsqlConnection(Config.AppConnectionString(database));

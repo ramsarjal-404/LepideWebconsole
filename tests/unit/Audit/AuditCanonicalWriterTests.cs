@@ -76,6 +76,39 @@ public sealed class AuditCanonicalWriterTests
     }
 
     [Fact]
+    public void Details_holding_values_parsed_from_json_are_written()
+    {
+        // Values read from a request body or from jsonb arrive as parsed nodes, not as CLR values; Write copies the details first.
+        var details = new JsonObject
+        {
+            ["before"] = JsonNode.Parse("30"),
+            ["after"] = JsonNode.Parse("45.0"),
+            ["name"] = JsonNode.Parse("\"Tenant A\""),
+            ["flag"] = JsonNode.Parse("true"),
+            ["list"] = JsonNode.Parse("{\"enabled\":false,\"ranges\":[\"192.0.2.0/24\"]}"),
+        };
+
+        Assert.Equal("""{"after":45,"before":30,"flag":true,"list":{"enabled":false,"ranges":["192.0.2.0/24"]},"name":"Tenant A"}""",
+            AuditCanonicalWriter.Canonicalize(details.DeepClone()));
+    }
+
+    [Fact]
+    public void Details_holding_values_deserialised_from_a_request_body_are_written()
+    {
+        // A request body bound to JsonNode is built by the serializer, whose nodes are not JsonElement-backed.
+        var details = new JsonObject
+        {
+            ["after"] = System.Text.Json.JsonSerializer.Deserialize<JsonNode>("45"),
+            ["name"] = System.Text.Json.JsonSerializer.Deserialize<JsonNode>("\"Tenant A\""),
+            ["flag"] = System.Text.Json.JsonSerializer.Deserialize<JsonNode>("false"),
+            ["list"] = System.Text.Json.JsonSerializer.Deserialize<JsonNode>("{\"enabled\":true,\"ranges\":[\"192.0.2.0/24\",1.50]}"),
+        };
+
+        Assert.Equal("""{"after":45,"flag":false,"list":{"enabled":true,"ranges":["192.0.2.0/24",1.5]},"name":"Tenant A"}""",
+            AuditCanonicalWriter.Canonicalize(details.DeepClone()));
+    }
+
+    [Fact]
     public void An_entry_is_written_as_the_fixed_array_of_section_9_4()
     {
         var entry = new AuditRecord(42, new DateTimeOffset(2026, 11, 25, 10, 15, 30, TimeSpan.Zero).AddTicks(1234567), "user",
