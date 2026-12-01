@@ -6,28 +6,67 @@
       "status": "closed",
       "closedAt": "2026-12-01",
       "report": "docs/milestones/M0-REPORT.md",
-      "exitTest": { "command": "tests/milestones/m0-exit.ps1", "result": "passed" }
+      "exitTest": {
+        "command": "tests/milestones/m0-exit.ps1",
+        "result": "passed"
+      }
     },
     "M1": {
       "status": "in_progress",
-      "slicesFinished": [],
-      "slicesPlanned": [
-        "database foundation: migrations, Lepide.Admin init/create-tenant/seed, master key and vault, tenant resolution by host, tenant-bound connections",
-        "platform audit log: canonical writer, keyed chain, append, verification, anchors, prune, audit-entry request filter",
-        "sign-in: password, lockout and throttles, pre-auth tickets, TOTP enrolment and verification, recovery codes, sessions, CSRF, IP allow list",
-        "access: permissions registry, built-in and custom roles, users, role assignments, no-escalation rule, API keys",
-        "settings registry and endpoints; entitlements with the development licence; jobs, schedules and outbox",
-        "web: console shell and session; screens sign in, home, general settings, role management, logs, application URL; Playwright",
-        "GT-10 tenant isolation suite; M1 exit test"
+      "slicesFinished": [
+        "database foundation: migrations (control, core access, audit log, platform services), Lepide.Admin init/create-tenant/list-tenants with clean-up on failure, master key (DPAPI), wrapped tenant keys, secret vault, tenant-keyed cache factory, access catalogue sync, tenant resolution by host (TC-CORE-21, TC-CORE-32, part of TC-CORE-42)",
+        "platform audit log, part 1: RFC 8785 canonical writer, keyed chain append in the request's tenant session, verification and anchoring (TC-CORE-17, 18, 19, 20, 22, 23)"
       ],
-      "workInProgress": "git stash 'M1 WIP': first drafts of db/control/0001, db/tenant/core/0001-0003, MigrationRunner, ServerConfiguration, DpapiMachineProtector"
+      "slicesPlanned": [
+        "platform audit log, part 2: verify/anchor/prune jobs (needs the job engine), integrity endpoint, chain_broken event and audit entry (rest of TC-CORE-18), audit-entry request filter (TC-CORE-24), create-tenant's core.tenant.created entry",
+        "sign-in: password, lockout and throttles, pre-auth tickets, TOTP enrolment and verification, recovery codes, sessions, CSRF, IP allow list, HTTPS only (M0-R7)",
+        "access: endpoint access enforcement (M0-R4), roles, users, role assignments, no-escalation rule, API keys, /session",
+        "settings registry and endpoints; entitlements with the development licence; jobs, schedules and outbox; Testing build hooks",
+        "web: console shell and session; screens sign in, home, general settings, role management, logs, application URL; Playwright",
+        "GT-10 tenant isolation suite; M1 exit test; independent review; M1 report"
+      ],
+      "decisionsSoFar": [
+        "D-M1-01: data access uses Npgsql with hand-written SQL, not EF Core (stack 1 says EF Core for ordinary reads and writes); reversal cost medium; to be confirmed in the M1 report",
+        "D-M1-02: every assembly is marked Windows-only (stack 5)",
+        "D-M1-03: core.address_throttle table holds the built-in administrator's per-address failure count (core.md 9.2 names no table)",
+        "D-M1-04: roles.built_in_key identifies built-in roles; test installations use their own database prefix and role names (server.json holds the role names)"
+      ]
     }
   },
-  "lastGate": { "command": "build.ps1 ci", "date": "2026-12-01", "result": "passed", "skipped": ["e2e (Playwright arrives at M1)"] },
+  "lastGate": {
+    "command": "build.ps1 ci",
+    "date": "2026-12-01",
+    "result": "passed",
+    "counts": {
+      "unitServer": 30,
+      "unitWeb": 19,
+      "architecture": 20,
+      "integration": 31,
+      "contract": 1
+    },
+    "skipped": [
+      "e2e (Playwright arrives later in M1)"
+    ]
+  },
   "openDefects": [
-    { "id": "M0-R4", "severity": 3, "summary": "Endpoint access declarations are not enforced", "fixBy": "M1" },
-    { "id": "M0-R7", "severity": 3, "summary": "Server does not listen on HTTPS only", "fixBy": "M1" },
-    { "id": "M0-R13", "severity": 4, "summary": "OpenAPI document served anonymously in every environment", "fixBy": "M1" }
+    {
+      "id": "M0-R4",
+      "severity": 3,
+      "summary": "Endpoint access declarations are not enforced",
+      "fixBy": "M1"
+    },
+    {
+      "id": "M0-R7",
+      "severity": 3,
+      "summary": "Server does not listen on HTTPS only",
+      "fixBy": "M1"
+    },
+    {
+      "id": "M0-R13",
+      "severity": 4,
+      "summary": "OpenAPI document served anonymously in every environment",
+      "fixBy": "M1"
+    }
   ],
   "assumptionsVerified": [],
   "hardStops": []
