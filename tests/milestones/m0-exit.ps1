@@ -41,10 +41,12 @@ Add-Result 'lint stage is green again after the break is removed' ($lintAfter.Co
 
 # 3. Module-boundary rule broken on purpose: Auditor references Trust (compiles, so only the rule can catch it).
 $auditorProj = Join-Path $Root 'src\server\Lepide.Auditor\Lepide.Auditor.csproj'
-$auditorLock = Join-Path $Root 'src\server\Lepide.Auditor\packages.lock.json'
 $badCs = Join-Path $Root 'src\server\Lepide.Auditor\DeliberateBreak.cs'
 $projBackup = Get-Content $auditorProj -Raw
-$lockBackup = Get-Content $auditorLock -Raw
+# Adding a project reference rewrites the lock file of every project that depends on Auditor; keep them all.
+$lockBackups = @{}
+Get-ChildItem -Path $Root -Recurse -Filter packages.lock.json -File | Where-Object { $_.FullName -notmatch '\(bin|obj|node_modules)\' } |
+    ForEach-Object { $lockBackups[$_.FullName] = [IO.File]::ReadAllText($_.FullName) }
 try {
     $broken = $projBackup.Replace('<ProjectReference Include="../Lepide.Infrastructure/Lepide.Infrastructure.csproj" />',
         "<ProjectReference Include=`"../Lepide.Infrastructure/Lepide.Infrastructure.csproj`" />`n    <ProjectReference Include=`"../Lepide.Trust/Lepide.Trust.csproj`" />")
@@ -58,7 +60,7 @@ try {
 }
 finally {
     [IO.File]::WriteAllText($auditorProj, $projBackup)
-    [IO.File]::WriteAllText($auditorLock, $lockBackup)
+    foreach ($entry in $lockBackups.GetEnumerator()) { [IO.File]::WriteAllText($entry.Key, $entry.Value) }
     Remove-Item $badCs -ErrorAction SilentlyContinue
     & dotnet restore (Join-Path $Root 'Lepide.slnx') --nologo --locked-mode *>&1 | Out-Null
 }

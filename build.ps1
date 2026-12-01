@@ -17,7 +17,9 @@ param(
     [string]$Stage = 'ci'
 )
 
-$ErrorActionPreference = 'Stop'
+# Native tools write warnings and test failures to stderr; Windows PowerShell turns redirected stderr into
+# terminating errors under 'Stop'. Every stage is judged by its exit code instead.
+$ErrorActionPreference = 'Continue'
 $Root = $PSScriptRoot
 $Web = Join-Path $Root 'src\web'
 $Solution = Join-Path $Root 'Lepide.slnx'
