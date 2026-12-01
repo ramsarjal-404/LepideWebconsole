@@ -1,0 +1,34 @@
+{
+  "updatedAt": "2026-12-01",
+  "currentMilestone": "M1",
+  "milestones": {
+    "M0": {
+      "status": "closed",
+      "closedAt": "2026-12-01",
+      "report": "docs/milestones/M0-REPORT.md",
+      "exitTest": { "command": "tests/milestones/m0-exit.ps1", "result": "passed" }
+    },
+    "M1": {
+      "status": "in_progress",
+      "slicesFinished": [],
+      "slicesPlanned": [
+        "database foundation: migrations, Lepide.Admin init/create-tenant/seed, master key and vault, tenant resolution by host, tenant-bound connections",
+        "platform audit log: canonical writer, keyed chain, append, verification, anchors, prune, audit-entry request filter",
+        "sign-in: password, lockout and throttles, pre-auth tickets, TOTP enrolment and verification, recovery codes, sessions, CSRF, IP allow list",
+        "access: permissions registry, built-in and custom roles, users, role assignments, no-escalation rule, API keys",
+        "settings registry and endpoints; entitlements with the development licence; jobs, schedules and outbox",
+        "web: console shell and session; screens sign in, home, general settings, role management, logs, application URL; Playwright",
+        "GT-10 tenant isolation suite; M1 exit test"
+      ],
+      "workInProgress": "git stash 'M1 WIP': first drafts of db/control/0001, db/tenant/core/0001-0003, MigrationRunner, ServerConfiguration, DpapiMachineProtector"
+    }
+  },
+  "lastGate": { "command": "build.ps1 ci", "date": "2026-12-01", "result": "passed", "skipped": ["e2e (Playwright arrives at M1)"] },
+  "openDefects": [
+    { "id": "M0-R4", "severity": 3, "summary": "Endpoint access declarations are not enforced", "fixBy": "M1" },
+    { "id": "M0-R7", "severity": 3, "summary": "Server does not listen on HTTPS only", "fixBy": "M1" },
+    { "id": "M0-R13", "severity": 4, "summary": "OpenAPI document served anonymously in every environment", "fixBy": "M1" }
+  ],
+  "assumptionsVerified": [],
+  "hardStops": []
+}
