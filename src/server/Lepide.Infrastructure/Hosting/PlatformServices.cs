@@ -27,10 +27,16 @@ public static class PlatformServices
         services.TryAddSingleton<TenantCacheFactory>();
         services.TryAddSingleton<TenantKeyRing>();
         services.TryAddSingleton<PasswordHashing>();
+        services.TryAddSingleton<Audit.AuditChain>();
+        services.TryAddSingleton<Audit.IAnchorEventLog, Audit.WindowsAnchorEventLog>();
+        services.TryAddSingleton<Audit.AuditVerifier>();
 
         services.TryAddScoped<TenantContext>();
         services.TryAddScoped<ITenantDatabase, TenantDatabase>();
         services.TryAddScoped<ISecretVault, SecretVault>();
+        services.TryAddScoped<ICurrentActor, Security.CurrentActor>();
+        services.TryAddScoped<Data.TenantSession>();
+        services.TryAddScoped<IAuditLog>(sp => sp.GetRequiredService<Data.TenantSession>());
         return services;
     }
 }
