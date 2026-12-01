@@ -36,15 +36,16 @@ $ci = Invoke-Build 'ci'
 Add-Result 'build.ps1 ci is green on the skeleton' ($ci.Code -eq 0) "exit $($ci.Code)"
 if ($ci.Code -ne 0) { Write-Host $ci.Output }
 
-# 2. Style lint rule broken on purpose: a hex colour and a stylesheet in the web source.
+# 2. Style lint rule broken on purpose: a hex colour, a pixel font size and a stylesheet in the web source.
 $badTsx = Join-Path $Root 'src\web\src\app\DeliberateBreak.tsx'
 $badCss = Join-Path $Root 'src\web\src\app\deliberate-break.css'
 try {
-    Set-Content -Path $badTsx -Encoding utf8 -Value "export const deliberateBreak = { color: '#c0ffee' };"
+    Set-Content -Path $badTsx -Encoding utf8 -Value "export const deliberateBreak = { color: '#c0ffee', fontSize: 13 };"
     Set-Content -Path $badCss -Encoding utf8 -Value '.deliberate { color: red; }'
-    $lint = Invoke-Build 'lint'
-    $ok = $lint.Code -ne 0 -and $lint.Output -match 'no-hex-colour' -and $lint.Output -match 'no-stylesheet' -and $lint.Output -match "Stage 'lint' FAILED"
-    Add-Result 'lint stage turns red when the style rule is broken' $ok "exit $($lint.Code); findings: $([regex]::Matches($lint.Output, 'no-hex-colour|no-stylesheet').Value -join ', ')"
+    $lint = Invoke-Build 'ci'
+    $found = @([regex]::Matches($lint.Output, 'no-hex-colour|no-px-font-size|no-stylesheet') | ForEach-Object { $_.Value } | Sort-Object -Unique)
+    $ok = $lint.Code -ne 0 -and $found.Count -eq 3 -and $lint.Output -match "Stage 'lint' FAILED"
+    Add-Result 'build.ps1 ci turns red at the lint stage when the style rule is broken' $ok "exit $($lint.Code); findings: $($found -join ', ')"
 }
 finally {
     Remove-Item $badTsx, $badCss -ErrorAction SilentlyContinue
