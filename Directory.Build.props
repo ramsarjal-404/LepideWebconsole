@@ -11,6 +11,12 @@
     <AnalysisLevel>latest</AnalysisLevel>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
   </PropertyGroup>
+  <!-- Server, collector and tools run on Windows only (stack §5): DPAPI, Windows services, event logs. -->
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
+      <_Parameter1>windows</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
   <!-- Builds other than Release carry the development licence key (core.md §9.1, §9.5): they accept the development licence and
        allow Lepide.Admin to run without the operator prompt. A Release build never does. -->
   <PropertyGroup Condition="'$(Configuration)' != 'Release'">

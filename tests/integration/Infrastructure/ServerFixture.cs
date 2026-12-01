@@ -1,0 +1,66 @@
+using Lepide.Infrastructure.Configuration;
+using Lepide.Infrastructure.Security;
+using Lepide.Infrastructure.Tenancy;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
+
+namespace Lepide.Tests.Integration.Infrastructure;
+
+/// <summary>
+/// A running server over a throwaway installation with two tenants on two hosts (GT-10 needs two): tenant A on <c>a.lab.lepide.test</c>,
+/// tenant B on <c>b.lab.lepide.test</c>. Time is a <see cref="FakeTimeProvider"/> the tests can move.
+/// </summary>
+public sealed class ServerFixture : IAsyncLifetime
+{
+    public const string HostA = "a.lab.lepide.test";
+    public const string HostB = "b.lab.lepide.test";
+
+    public TestInstallation Installation { get; private set; } = null!;
+
+    public TenantInfo TenantA { get; private set; } = null!;
+
+    public TenantInfo TenantB { get; private set; } = null!;
+
+    /// <summary>Temporary password of tenant B's built-in administrator.</summary>
+    public string AdminPasswordB { get; private set; } = null!;
+
+    public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 11, 25, 9, 0, 0, TimeSpan.Zero));
+
+    public WebApplicationFactory<Program> Factory { get; private set; } = null!;
+
+    public async Task InitializeAsync()
+    {
+        Installation = await TestInstallation.CreateAsync("Tenant A Ltd", "https://" + HostA);
+        var b = await Installation.NewProvisioning().CreateTenantAsync("Tenant B Ltd", TestInstallation.AdminEmail, null, "https://" + HostB, CancellationToken.None);
+        TenantB = b.Tenant;
+        AdminPasswordB = b.AdminTemporaryPassword!;
+        TenantA = (await Installation.NewProvisioning().ListTenantsAsync(CancellationToken.None)).Single(t => t.Tenant.Id == Installation.Init.TenantId).Tenant;
+
+        Factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Testing");
+            builder.ConfigureTestServices(services =>
+            {
+                services.AddSingleton(Installation.Config);
+                services.AddSingleton(Installation.MasterKey);
+                services.AddSingleton<TimeProvider>(Time);
+            });
+        });
+    }
+
+    /// <summary>A client whose requests carry <paramref name="host"/>.</summary>
+    public HttpClient ClientFor(string host)
+    {
+        var client = Factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://" + host), HandleCookies = true, AllowAutoRedirect = false });
+        return client;
+    }
+
+    public async Task DisposeAsync()
+    {
+        await Factory.DisposeAsync();
+        await Installation.DisposeAsync();
+    }
+}

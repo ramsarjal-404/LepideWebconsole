@@ -1,0 +1,36 @@
+using System.Runtime.Versioning;
+using Lepide.Contracts.Platform;
+using Lepide.Infrastructure.Configuration;
+using Lepide.Infrastructure.Security;
+using Lepide.Infrastructure.Tenancy;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace Lepide.Infrastructure.Hosting;
+
+/// <summary>The platform services every module relies on. Registered once by the host.</summary>
+public static class PlatformServices
+{
+    /// <summary>Process identity reported by <c>GET /health</c> (core.md §4.1, §9.8 application-URL check).</summary>
+    public static readonly Guid InstanceId = Guid.CreateVersion7();
+
+    [SupportedOSPlatform("windows")]
+    public static IServiceCollection AddLepidePlatform(this IServiceCollection services)
+    {
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<IMachineProtector, DpapiMachineProtector>();
+        services.TryAddSingleton(sp => ServerConfiguration.Load(path: null, sp.GetRequiredService<IMachineProtector>()));
+        services.TryAddSingleton(sp => MasterKey.Load(sp.GetRequiredService<ServerConfiguration>().KeysDirectory, sp.GetRequiredService<IMachineProtector>()));
+        services.TryAddSingleton<ControlPlane>();
+        services.TryAddSingleton<TenantRegistry>();
+        services.TryAddSingleton<TenantDataSources>();
+        services.TryAddSingleton<TenantCacheFactory>();
+        services.TryAddSingleton<TenantKeyRing>();
+        services.TryAddSingleton<PasswordHashing>();
+
+        services.TryAddScoped<TenantContext>();
+        services.TryAddScoped<ITenantDatabase, TenantDatabase>();
+        services.TryAddScoped<ISecretVault, SecretVault>();
+        return services;
+    }
+}

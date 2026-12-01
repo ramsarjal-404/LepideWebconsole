@@ -1,4 +1,6 @@
 using Lepide.Infrastructure.Api;
+using Lepide.Infrastructure.Hosting;
+using Lepide.Infrastructure.Tenancy;
 using Lepide.Infrastructure.Modules;
 using Serilog;
 
@@ -8,7 +10,7 @@ builder.Host.UseSerilog((context, configuration) => configuration.ReadFrom.Confi
 
 IModule[] modules = Lepide.Server.PlatformModules.Create();
 
-builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddLepidePlatform();
 builder.Services.AddOpenApi("v1");
 builder.Services.AddProblemDetails();
 foreach (var module in modules)
@@ -19,13 +21,14 @@ foreach (var module in modules)
 var app = builder.Build();
 
 app.UseExceptionHandler();
+app.UseMiddleware<TenantResolutionMiddleware>();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
 app.MapOpenApi("/openapi/{documentName}.json").AllowAnonymousAccess();
 
 var api = app.MapGroup("/api/v1");
-api.MapGet("/health", () => Results.Ok(new HealthResponse("ok")))
+api.MapGet("/health", () => Results.Ok(new HealthResponse("ok", PlatformServices.InstanceId, ProductVersion.Current)))
     .WithName("GetHealth")
     .AllowAnonymousAccess();
 
@@ -41,6 +44,6 @@ app.MapFallbackToFile("index.html").AllowAnonymousAccess();
 
 app.Run();
 
-public sealed record HealthResponse(string Status);
+public sealed record HealthResponse(string Status, Guid InstanceId, string Version);
 
 public partial class Program;

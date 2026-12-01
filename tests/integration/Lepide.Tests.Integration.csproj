@@ -10,6 +10,7 @@
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="NSubstitute" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <ProjectReference Include="../../src/server/Lepide.Server/Lepide.Server.csproj" />
     <ProjectReference Include="../../src/tools/Lepide.Admin/Lepide.Admin.csproj" />
   </ItemGroup>
