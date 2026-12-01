@@ -19,6 +19,9 @@ public sealed class AuthClient(ServerFixture server, string host, string address
 
     public string? CsrfToken { get; private set; }
 
+    /// <summary>When set, requests carry this API key as a bearer token instead of cookies.</summary>
+    public string? ApiKey { get; set; }
+
     public byte[]? TotpSecret { get; set; }
 
     public IReadOnlyList<string> RecoveryCodes { get; private set; } = [];
@@ -37,12 +40,23 @@ public sealed class AuthClient(ServerFixture server, string host, string address
         }
     }
 
-    public HttpRequestMessage Request(HttpMethod method, string path, object? body = null, bool csrf = true, string? origin = null)
+    public HttpRequestMessage Request(HttpMethod method, string path, object? body = null, bool csrf = true, string? origin = null,
+        IDictionary<string, string>? headers = null)
     {
         var request = new HttpRequestMessage(method, new Uri(path, UriKind.Relative));
+        foreach (var (name, value) in headers ?? new Dictionary<string, string>())
+        {
+            request.Headers.Add(name, value);
+        }
+
         request.Headers.Add("X-Test-Remote-Address", Address);
         request.Headers.Add("Origin", origin ?? "https://" + Host);
-        if (csrf && CsrfToken is not null)
+        if (ApiKey is not null)
+        {
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", ApiKey);
+        }
+
+        if (csrf && CsrfToken is not null && ApiKey is null)
         {
             request.Headers.Add(AuthCookies.CsrfHeader, CsrfToken);
         }
@@ -59,12 +73,47 @@ public sealed class AuthClient(ServerFixture server, string host, string address
         return request;
     }
 
-    public Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body = null, bool csrf = true, string? origin = null) =>
-        Http.SendAsync(Request(method, path, body, csrf, origin));
+    public Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body = null, bool csrf = true, string? origin = null,
+        IDictionary<string, string>? headers = null) =>
+        Http.SendAsync(Request(method, path, body, csrf, origin, headers));
 
     public Task<HttpResponseMessage> PostAsync(string path, object? body = null) => SendAsync(HttpMethod.Post, path, body);
 
     public Task<HttpResponseMessage> GetAsync(string path) => SendAsync(HttpMethod.Get, path);
+
+    public Task<HttpResponseMessage> PatchAsync(string path, object? body = null) => SendAsync(HttpMethod.Patch, path, body);
+
+    public Task<HttpResponseMessage> PutAsync(string path, object? body = null) => SendAsync(HttpMethod.Put, path, body);
+
+    public Task<HttpResponseMessage> DeleteAsync(string path) => SendAsync(HttpMethod.Delete, path);
+
+    /// <summary>Sends and reads a JSON answer, failing with the body when the status is not the expected one.</summary>
+    public async Task<JsonElement> JsonAsync(HttpMethod method, string path, object? body = null, HttpStatusCode expected = HttpStatusCode.OK,
+        IDictionary<string, string>? headers = null)
+    {
+        var request = Request(method, path, body, headers: headers);
+        var response = await Http.SendAsync(request);
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == expected, $"{method} {path}: {(int)response.StatusCode} {text} {server.Logs.Errors()}");
+        return text.Length == 0 ? default : JsonDocument.Parse(text).RootElement.Clone();
+    }
+
+    /// <summary>A first sign-in with a temporary password: replaces it, enrols a second factor and gets a session.</summary>
+    public async Task SignInWithTemporaryPasswordAsync(string email, string temporaryPassword, string newPassword)
+    {
+        var first = await PostAsync("/api/v1/auth/sign-in", new { email, password = temporaryPassword });
+        Assert.True(first.StatusCode == HttpStatusCode.OK, $"sign-in: {first.StatusCode} {await first.Content.ReadAsStringAsync()}");
+        Assert.Equal("change_password", (await first.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("next").GetString());
+        var changed = await PostAsync("/api/v1/auth/sign-in/password", new { newPassword });
+        Assert.True(changed.StatusCode == HttpStatusCode.OK, $"password: {changed.StatusCode} {await changed.Content.ReadAsStringAsync()}");
+        var enrol = await PostAsync("/api/v1/auth/mfa/enrol");
+        Assert.Equal(HttpStatusCode.OK, enrol.StatusCode);
+        TotpSecret = Base32Encoding.ToBytes((await enrol.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("secret").GetString());
+        var confirm = await PostAsync("/api/v1/auth/mfa/enrol/confirm", new { code = CurrentCode() });
+        Assert.True(confirm.StatusCode == HttpStatusCode.OK, $"confirm: {confirm.StatusCode} {await confirm.Content.ReadAsStringAsync()}");
+        CaptureSessionCookie(confirm);
+        await RefreshSessionAsync();
+    }
 
     /// <summary>The code for the current time of the server's clock.</summary>
     public string CurrentCode() => new Totp(TotpSecret!).ComputeTotp(server.Time.GetUtcNow().UtcDateTime);
@@ -141,6 +190,41 @@ public static class TestUsers
             select $1, id, 'user', $2, $3, $3 from core.roles where built_in_key = $4
             """, Guid.CreateVersion7(), id, now, builtInRole);
         return id;
+    }
+
+    /// <summary>Adds a custom role holding exactly <paramref name="permissionKeys"/> (and core.home.view). Returns its ID.</summary>
+    public static async Task<Guid> AddCustomRoleAsync(ServerFixture server, TenantInfo tenant, string name, params string[] permissionKeys)
+    {
+        await using var db = await server.Installation.OpenAsOwnerAsync(tenant.DatabaseName);
+        var id = Guid.CreateVersion7();
+        await Exec(db, "insert into core.roles (id, name) values ($1, $2)", id, name);
+        foreach (var key in permissionKeys.Append("core.home.view").Distinct())
+        {
+            await Exec(db, "insert into core.role_permissions (role_id, permission_key) values ($1, $2)", id, key);
+        }
+
+        return id;
+    }
+
+    /// <summary>Replaces a user's own role assignment.</summary>
+    public static async Task AssignRoleAsync(ServerFixture server, TenantInfo tenant, Guid userId, Guid roleId)
+    {
+        await using var db = await server.Installation.OpenAsOwnerAsync(tenant.DatabaseName);
+        await Exec(db, "delete from core.role_assignments where principal_kind = 'user' and principal_id = $1", userId);
+        await Exec(db, "insert into core.role_assignments (id, role_id, principal_kind, principal_id) values ($1, $2, 'user', $3)", Guid.CreateVersion7(), roleId, userId);
+    }
+
+    public static Task<Guid> BuiltInRoleIdAsync(ServerFixture server, TenantInfo tenant, string key) =>
+        Scalar<Guid>(server, tenant, "select id from core.roles where built_in_key = $1", key);
+
+    /// <summary>Adds an API key bound to <paramref name="roleId"/>, created by <paramref name="createdBy"/>. Returns the key text.</summary>
+    public static async Task<string> AddApiKeyAsync(ServerFixture server, TenantInfo tenant, Guid roleId, Guid createdBy, string name = "Test key")
+    {
+        var secret = RandomText.FromAlphabet(RandomText.Base62, 40);
+        await using var db = await server.Installation.OpenAsOwnerAsync(tenant.DatabaseName);
+        await Exec(db, "insert into core.api_keys (id, name, prefix, key_hash, role_id, created_by) values ($1, $2, $3, $4, $5, $6)",
+            Guid.CreateVersion7(), name, secret[..8], System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(secret)), roleId, createdBy);
+        return $"lpk_{tenant.ShortId}_{secret}";
     }
 
     public static async Task Exec(NpgsqlConnection db, string sql, params object[] values)

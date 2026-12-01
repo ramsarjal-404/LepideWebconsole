@@ -27,5 +27,8 @@ public sealed class CoreModule : IModule
     public void MapEndpoints(IEndpointRouteBuilder api)
     {
         Auth.AuthEndpoints.Map(api);
+        Access.MembersEndpoints.Map(api);
+        Access.RolesEndpoints.Map(api);
+        Access.ApiKeysEndpoints.Map(api);
     }
 }

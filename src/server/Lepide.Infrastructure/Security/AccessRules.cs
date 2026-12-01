@@ -173,6 +173,12 @@ public sealed class AccessEnforcementFilter : IEndpointFilter
                     return caller.SessionExpired ? AuthProblems.SessionExpired() : AuthProblems.Unauthenticated();
                 }
 
+                // An API key never holds the permissions of an interactive-only endpoint, so it is told why, not "no permission" (core.md §5).
+                if (caller.Kind == CallerKind.ApiKey && endpoint!.Metadata.GetMetadata<InteractiveOnlyAttribute>() is not null)
+                {
+                    return AuthProblems.InteractiveOnly();
+                }
+
                 if (!declared.Permissions.Any(caller.Has))
                 {
                     return AuthProblems.MissingPermission();
@@ -189,7 +195,9 @@ public sealed class AccessEnforcementFilter : IEndpointFilter
         var result = await next(context);
 
         // The audit-entry rule: a successful mutating request that appended no entry is turned into a 500.
-        if (IsMutating(http.Request.Method) && IsSuccess(result, http) && endpoint!.Metadata.GetMetadata<NoAuditEntryAttribute>() is null)
+        // A repeat answered from its Idempotency-Key changed nothing, so it appends nothing.
+        if (IsMutating(http.Request.Method) && IsSuccess(result, http) && endpoint!.Metadata.GetMetadata<NoAuditEntryAttribute>() is null
+            && !Data.IdempotencyStore.IsReplay(http))
         {
             var audit = http.RequestServices.GetRequiredService<IAuditLog>();
             if (audit.CommittedCount == 0)

@@ -39,6 +39,7 @@ public static class PlatformServices
         services.TryAddScoped<Caller>();
         services.TryAddSingleton<TestingSwitches>();
         services.TryAddScoped<Data.TenantSession>();
+        services.TryAddScoped<Data.IdempotencyStore>();
         services.TryAddScoped<IAuditLog>(sp => sp.GetRequiredService<Data.TenantSession>());
         services.TryAddScoped<IEventPublisher>(sp => sp.GetRequiredService<Data.TenantSession>());
         services.TryAddSingleton<Settings.SettingsRegistry>();

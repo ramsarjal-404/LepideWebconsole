@@ -16,12 +16,13 @@
       "slicesFinished": [
         "database foundation: migrations (control, core access, audit log, platform services), Lepide.Admin init/create-tenant/list-tenants with clean-up on failure, master key (DPAPI), wrapped tenant keys, secret vault, tenant-keyed cache factory, access catalogue sync, tenant resolution by host (TC-CORE-21, TC-CORE-32, part of TC-CORE-42)",
         "platform audit log, part 1: RFC 8785 canonical writer, keyed chain append in the request's tenant session, verification and anchoring (TC-CORE-17, 18, 19, 20, 22, 23)",
-        "sign-in: settings registry (read), outbox writer, request authentication (session cookie, pre-auth ticket, API key lookup), CSRF and Origin rules, IP allow list, access enforcement filter and audit-entry rule, password sign-in with lockout and the built-in administrator's per-address throttle, temporary-password replacement, TOTP enrolment and verification, recovery codes, step-up, password change, sign-out, GET /session (TC-CORE-03, 05, 06, 07, 08, 09, 11 part, 39, 42 part)"
+        "sign-in: settings registry (read), outbox writer, request authentication (session cookie, pre-auth ticket, API key lookup), CSRF and Origin rules, IP allow list, access enforcement filter and audit-entry rule, password sign-in with lockout and the built-in administrator's per-address throttle, temporary-password replacement, TOTP enrolment and verification, recovery codes, step-up, password change, sign-out, GET /session (TC-CORE-03, 05, 06, 07, 08, 09, 11 part, 39, 42 part)",
+        "access: members list (paged on the server), add local user with temporary password and reactivation of a removed account, change role and scope, remove (soft delete), rename, disable/enable, password and second-factor reset, unlock; roles and permission catalogue; API keys create/rotate/revoke with expiry; no-escalation rule with failures audited; built-in administrator and self protections; idempotency keys (TC-CORE-02, 12 part, 13, 14 part, 15 part, 16, 25, 47, 57 part)"
       ],
       "slicesPlanned": [
+        "access, carried: POST /role-assignments for directory users and groups and GET /directory-search (need core.identities, M2); TC-CORE-12 and 15(c) for groups (M2); approver cooling-off facts approver_since and core.user.approver_changed.v1 (need the action framework's approving permissions, M8; created_at, created_by and last_admin_reset_at are already recorded)",
         "platform audit log, part 2: verify/anchor/prune jobs (needs the job engine), integrity endpoint, chain_broken event and audit entry (rest of TC-CORE-18), TC-CORE-24 over every mutating endpoint, create-tenant's core.tenant.created entry",
         "HTTPS-only listening and self-signed certificate (M0-R7); OpenAPI document access (M0-R13)",
-        "access: TC-CORE-02 authorisation matrix, roles, users, role assignments, no-escalation rule, API keys, /session",
         "settings registry and endpoints; entitlements with the development licence; jobs, schedules and outbox; Testing build hooks",
         "web: console shell and session; screens sign in, home, general settings, role management, logs, application URL; Playwright",
         "GT-10 tenant isolation suite; M1 exit test; independent review; M1 report"
@@ -34,7 +35,13 @@
         "D-M1-05: POST /auth/sign-in is exempt from the audit-entry rule on success (it creates only a five-minute ticket); the sign-in is audited at completion (core.user.signed_in) or failure (core.user.sign_in_failed). core.md 9.11 lists no such exemption",
         "D-M1-06: recovery-code hashes and the anti-forgery token use per-tenant keys derived (HMAC) from the tenant's vault key rather than separate vault rows",
         "D-M1-07: until A-CORE-12 (licence of the breached-password list) is settled, a short list of common passwords is shipped; the check is the same",
-        "D-M1-08: an anonymous or pre-sign-in POST with no Origin header is accepted (only browsers send Origin, and a cross-site browser POST always carries one); a mismatched Origin is refused"
+        "D-M1-08: an anonymous or pre-sign-in POST with no Origin header is accepted (only browsers send Origin, and a cross-site browser POST always carries one); a mismatched Origin is refused",
+        "D-M1-09: a member has one version, kept on users.version and mirrored on its role assignment, so PATCH /users/{id} and PATCH /role-assignments/{id} both check the single version the Members list shows (core.md 4.2 gives the list item one version)",
+        "D-M1-10: core.api_keys.role_id becomes nullable with on delete set null (migration 0004), so a custom role can be removed once no member and no active key holds it; DELETE /roles/{id} answers 409 conflict.role_in_use while an active key holds the role (core.md 4.2 names members only)",
+        "D-M1-11: the access filter answers 403 forbidden.interactive_only before the permission check for an API key on an interactive-only endpoint (TC-CORE-14 expects that code for POST /users, whose permission no key can hold); an architecture-level integration test requires every endpoint whose permissions no key can hold to be marked interactive only",
+        "D-M1-12: POST /users with signInMethod sso answers 422 'Single sign-on is not set up.' until single sign-on exists (M11)",
+        "D-M1-13: a refused change (forbidden.role_exceeds_caller) is written to the audit log with outcome failure in its own transaction, the attempted change rolled back (TC-CORE-15); POST /role-assignments/remove writes an entry for every item, refused ones included",
+        "D-M1-14: a repeat answered from its Idempotency-Key is exempt from the audit-entry rule at run time, because it changes nothing (core.md 9.11 lists no such exemption)"
       ]
     }
   },
@@ -46,7 +53,7 @@
       "unitServer": 30,
       "unitWeb": 19,
       "architecture": 20,
-      "integration": 48,
+      "integration": 71,
       "contract": 1
     },
     "skipped": [
@@ -54,12 +61,6 @@
     ]
   },
   "openDefects": [
-    {
-      "id": "M0-R4",
-      "severity": 3,
-      "summary": "Endpoint access declarations: enforced since the sign-in slice (AccessEnforcementFilter, fails closed); the authorisation matrix test TC-CORE-02 is still to come",
-      "fixBy": "M1"
-    },
     {
       "id": "M0-R7",
       "severity": 3,
@@ -74,5 +75,12 @@
     }
   ],
   "assumptionsVerified": [],
-  "hardStops": []
+  "hardStops": [],
+  "fixedDefects": [
+    {
+      "id": "M0-R4",
+      "fixedIn": "M1 access slice",
+      "evidence": "tests/integration/Access/AuthorisationMatrixTests.cs"
+    }
+  ]
 }
