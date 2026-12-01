@@ -12,6 +12,7 @@
     <PackageReference Include="NetArchTest.Rules" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <ProjectReference Include="../../src/server/Lepide.Server/Lepide.Server.csproj" />
+    <ProjectReference Include="../../src/shared/Lepide.Classification/Lepide.Classification.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

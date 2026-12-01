@@ -5,7 +5,8 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   plugins: [react()],
   build: { outDir: '../server/Lepide.Server/wwwroot', emptyOutDir: true },
-  server: { proxy: { '/api': { target: 'https://localhost:5001', secure: false } } },
+  // The API the dev server forwards to: LEPIDE_API_URL, or the server's default development address.
+  server: { proxy: { '/api': { target: process.env.LEPIDE_API_URL ?? 'http://localhost:5000', secure: false } } },
   test: {
     environment: 'jsdom',
     globals: true,

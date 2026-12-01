@@ -29,6 +29,8 @@ function Add-Result([string]$Check, [bool]$Ok, [string]$Evidence) {
     $results.Add([pscustomobject]@{ Check = $Check; Result = $(if ($Ok) { 'passed' } else { 'FAILED' }); Evidence = $Evidence })
 }
 
+$statusBefore = (& git -C $Root status --porcelain) -join "`n"
+
 # 1. Green on the skeleton.
 $ci = Invoke-Build 'ci'
 Add-Result 'build.ps1 ci is green on the skeleton' ($ci.Code -eq 0) "exit $($ci.Code)"
@@ -64,9 +66,10 @@ try {
     [IO.File]::WriteAllText($auditorProj, $broken)
     Set-Content -Path $badCs -Encoding utf8 -Value 'namespace Lepide.Auditor; internal static class DeliberateBreak { internal static string Name => new Lepide.Trust.TrustModule().Name; }'
     & dotnet restore (Join-Path $Root 'Lepide.slnx') --nologo --force-evaluate *>&1 | Out-Null
+    # Restore in locked mode would refuse the deliberately changed references, so this run starts at the build stage.
     $build = Invoke-Build 'build'
     $arch = Invoke-Build 'architecture'
-    $ok = $build.Code -eq 0 -and $arch.Code -ne 0 -and $arch.Output -match 'Lepide.Auditor depends on another module|Lepide.Auditor references Lepide.Trust'
+    $ok = $build.Code -eq 0 -and $arch.Code -ne 0 -and $arch.Output -match 'Lepide.Auditor depends on another module|Lepide.Auditor references Lepide.Trust' -and $arch.Output -match "Stage 'architecture' FAILED"
     Add-Result 'architecture stage turns red when a module references another module (build still green)' $ok "build exit $($build.Code); architecture exit $($arch.Code)"
 }
 finally {
@@ -81,7 +84,8 @@ $ciAfter = Invoke-Build 'ci'
 Add-Result 'build.ps1 ci is green again after both breaks are removed' ($ciAfter.Code -eq 0) "exit $($ciAfter.Code)"
 
 $results | Format-Table -AutoSize -Wrap | Out-String -Width 200 | Write-Host
-$status = & git -C $Root status --porcelain
-if ($status) { Write-Host "Working tree after the exit test (should match before):`n$($status -join "`n")" }
+$statusAfter = (& git -C $Root status --porcelain) -join "`n"
+Add-Result 'the working tree is as it was before the exit test' ($statusAfter -eq $statusBefore) "before: [$statusBefore] after: [$statusAfter]"
+$results | Select-Object -Last 1 | Format-Table -AutoSize -Wrap | Out-String -Width 200 | Write-Host
 if ($results.Result -contains 'FAILED') { exit 1 }
 exit 0

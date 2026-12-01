@@ -547,6 +547,9 @@
           "Lepide.Infrastructure": "[1.0.0, )"
         }
       },
+      "lepide.classification": {
+        "type": "Project"
+      },
       "lepide.contracts": {
         "type": "Project"
       },

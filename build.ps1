@@ -30,6 +30,7 @@ function Invoke-Step([string]$Name, [scriptblock]$Body) {
     Write-Host ""
     Write-Host "=== $Name ===" -ForegroundColor Cyan
     $watch = [Diagnostics.Stopwatch]::StartNew()
+    $global:LASTEXITCODE = 0
     & $Body
     $code = $LASTEXITCODE
     $watch.Stop()
@@ -62,6 +63,8 @@ function Invoke-DotnetTest([string]$Project, [string]$Name) {
 $stages = @{
     restore      = {
         Invoke-Step 'restore' {
+            & (Join-Path $Root 'scriptserify-vendor.ps1')
+            if ($LASTEXITCODE -ne 0) { return }
             dotnet restore $Solution --locked-mode --nologo
             if ($LASTEXITCODE -ne 0) { return }
             Push-Location $Web; try { npm ci --no-audit --no-fund } finally { Pop-Location }

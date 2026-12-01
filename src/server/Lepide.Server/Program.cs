@@ -43,6 +43,9 @@ foreach (var module in modules)
     module.MapEndpoints(api);
 }
 
+// An unknown API address is a 404 problem (API §1.4); only other addresses fall back to the web application.
+app.Map("/api", ApiProblem.NotFoundRoute).AllowAnonymousAccess();
+app.Map("/api/{**rest}", ApiProblem.NotFoundRoute).AllowAnonymousAccess();
 app.MapFallbackToFile("index.html").AllowAnonymousAccess();
 
 app.Run();
