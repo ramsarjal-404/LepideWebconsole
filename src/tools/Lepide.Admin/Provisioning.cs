@@ -194,6 +194,20 @@ public sealed class Provisioning(ServerConfiguration config, MasterKey masterKey
                 await Step(4);
                 temporaryPassword = await CreateBuiltInAdministrator(tenantDb, tx, adminEmail, adminPassword, now, ct);
                 await Step(5);
+
+                // (8) The tenant's audit log starts with its own creation, on the keyed chain, as the transaction's last statement.
+                await using (var controlPlane = new Lepide.Infrastructure.Tenancy.ControlPlane(config))
+                {
+                    var caches = new Lepide.Infrastructure.Tenancy.TenantCacheFactory(time);
+                    var chain = new Lepide.Infrastructure.Audit.AuditChain(new TenantKeyRing(controlPlane, masterKey, caches), caches, time);
+                    var context = new Lepide.Infrastructure.Tenancy.TenantContext();
+                    context.Set(tenant);
+                    var entry = new Lepide.Contracts.Platform.AuditEntry("core.tenant.created", $"Lepide.Admin created tenant {name}", TargetKind: "tenant",
+                        TargetId: tenantId.ToString(), TargetName: name,
+                        Details: new System.Text.Json.Nodes.JsonObject { ["shortId"] = shortId, ["host"] = host });
+                    await chain.AppendAsync(context, tenantDb, tx, [(entry, Lepide.Contracts.Platform.AuditActor.Service("Lepide.Admin"), null, null)], ct);
+                }
+
                 await tx.CommitAsync(ct);
             }
 

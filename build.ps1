@@ -31,8 +31,15 @@ function Invoke-Step([string]$Name, [scriptblock]$Body) {
     Write-Host "=== $Name ===" -ForegroundColor Cyan
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $global:LASTEXITCODE = 0
-    & $Body
-    $code = $LASTEXITCODE
+    # A stage fails on a non-zero exit code, and also on any error thrown inside it (a script error leaves the exit code at 0).
+    try {
+        & $Body
+        $code = $LASTEXITCODE
+    }
+    catch {
+        Write-Host $_ -ForegroundColor Red
+        $code = 1
+    }
     $watch.Stop()
     if ($code -ne 0) {
         $script:Summary.Add([pscustomobject]@{ Stage = $Name; Result = 'FAILED'; Seconds = [int]$watch.Elapsed.TotalSeconds })
@@ -63,7 +70,7 @@ function Invoke-DotnetTest([string]$Project, [string]$Name) {
 $stages = @{
     restore      = {
         Invoke-Step 'restore' {
-            & (Join-Path $Root 'scriptserify-vendor.ps1')
+            & (Join-Path $Root 'scripts\verify-vendor.ps1')
             if ($LASTEXITCODE -ne 0) { return }
             dotnet restore $Solution --locked-mode --nologo
             if ($LASTEXITCODE -ne 0) { return }

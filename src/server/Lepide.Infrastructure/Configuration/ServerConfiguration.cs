@@ -8,7 +8,7 @@ namespace Lepide.Infrastructure.Configuration;
 /// <summary>
 /// The server's connection settings (core.md §9.12). Read from <c>%ProgramData%\Lepide\server.json</c>; in development the
 /// environment variables LEPIDE_DB_HOST, LEPIDE_DB_PORT, LEPIDE_DB_APP_USER, LEPIDE_DB_APP_PASSWORD, LEPIDE_DB_OWNER_USER and
-/// LEPIDE_DB_OWNER_PASSWORD take precedence over the file.
+/// LEPIDE_DB_OWNER_PASSWORD (and LEPIDE_DB_PREFIX, LEPIDE_KEYS_DIR, LEPIDE_HTTPS_PORT) take precedence over the file.
 /// </summary>
 public sealed record ServerConfiguration
 {
@@ -104,6 +104,7 @@ public sealed record ServerConfiguration
             OwnerPassword = environment("LEPIDE_DB_OWNER_PASSWORD") ?? config.OwnerPassword,
             DatabasePrefix = environment("LEPIDE_DB_PREFIX") ?? config.DatabasePrefix,
             KeysDirectory = environment("LEPIDE_KEYS_DIR") ?? config.KeysDirectory,
+            HttpsPort = int.TryParse(environment("LEPIDE_HTTPS_PORT"), out var httpsPort) ? httpsPort : config.HttpsPort,
         };
     }
 

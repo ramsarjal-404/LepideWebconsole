@@ -51,5 +51,6 @@ public sealed class CoreModule : IModule
         Lepide.Core.Settings.SettingsEndpoints.Map(api);
         Jobs.JobsEndpoints.Map(api);
         Licensing.LicenceEndpoints.Map(api);
+        Lepide.Core.Audit.AuditLogEndpoints.Map(api);
     }
 }

@@ -20,12 +20,11 @@
         "access: members list (paged on the server), add local user with temporary password and reactivation of a removed account, change role and scope, remove (soft delete), rename, disable/enable, password and second-factor reset, unlock; roles and permission catalogue; API keys create/rotate/revoke with expiry; no-escalation rule with failures audited; built-in administrator and self protections; idempotency keys (TC-CORE-02, 12 part, 13, 14 part, 15 part, 16, 25, 47, 57 part)",
         "settings: GET/PUT/PATCH /settings with per-key write permission, versions, validation, before/after audit and changed_by_user_ids (user, or an API key's creator and last rotator); IP allow list lock-out rule; Application URL change in three ordered steps with the start-up reconciler; POST /application-url/check; GET /retention/partitions (empty until Auditor, M3) (TC-CORE-34 part, 39 part, 60 part, 61)",
         "jobs: IJobScheduler (idempotent enqueue, schedules), job engine (SKIP LOCKED take, 5-minute lease renewed each minute, retries after 1/5/15 minutes, time limit, cancellation at progress writes), schedule evaluation with Cronos (a missed run runs once), outbox dispatcher (per-handler deliveries, back-off over about 24 hours, dead-lettering with core.event.dead_lettered.v1, event inbox), one host loop over all tenants with a shared pool of 4 and a fairness cap; GET /jobs, GET /jobs/{id}, POST /jobs/{id}/cancel; Core jobs sessions/jobs cleanup, secrets sweep, audit log verify/anchor/prune with their schedules; GET /audit-log/integrity; chain_broken event and verification_failed entry; Testing hooks advance-time and run-job (TC-CORE-18 rest, 30, 46, 49, 63, 64)",
-        "licence: Ed25519 signed licence files (RFC 8785 of the document), verification (signature and key, schema, kind, deployment, installation, tenant, start date, serial), status by date, IEntitlements (IsLicensed, GetState, CheckCanAdd) cached per tenant for 5 minutes, module gate for jobs and handlers, module endpoints refused with forbidden.licence, read-only mode with AllowedWhenReadOnly, GET /licence, POST /licence/activate (offline file; online answers 503 until A-03), POST /licence/refresh, GET /licence/usage, core.licence.check and core.licence.meter jobs, Testing entitlements hook; Lepide.LicenceIssuer; tests/fixtures/licences/development.lic (no modules at M1) activated by Lepide.Admin for every tenant a development build creates (TC-CORE-26, 27, 28 part, 43, 45, 62)"
+        "licence: Ed25519 signed licence files (RFC 8785 of the document), verification (signature and key, schema, kind, deployment, installation, tenant, start date, serial), status by date, IEntitlements (IsLicensed, GetState, CheckCanAdd) cached per tenant for 5 minutes, module gate for jobs and handlers, module endpoints refused with forbidden.licence, read-only mode with AllowedWhenReadOnly, GET /licence, POST /licence/activate (offline file; online answers 503 until A-03), POST /licence/refresh, GET /licence/usage, core.licence.check and core.licence.meter jobs, Testing entitlements hook; Lepide.LicenceIssuer; tests/fixtures/licences/development.lic (no modules at M1) activated by Lepide.Admin for every tenant a development build creates (TC-CORE-26, 27, 28 part, 43, 45, 62)",
+        "audit log and hosting: GET /audit-log (paged, date range required up to 366 days, filters, sort) and GET /audit-log/{seq}; core.tenant.created written by Lepide.Admin on the keyed chain; TC-CORE-24 over every changing endpoint from the route table, with the exemption list checked; HTTPS-only listening with a self-signed certificate kept in the keys folder (password protected with DPAPI); the deploy smoke test checks HTTPS, no plain HTTP and no API description; the API description is served only in Development and Testing (closes M0-R7, M0-R13)"
       ],
       "slicesPlanned": [
         "access, carried: POST /role-assignments for directory users and groups and GET /directory-search (need core.identities, M2); TC-CORE-12 and 15(c) for groups (M2); approver cooling-off facts approver_since and core.user.approver_changed.v1 (need the action framework's approving permissions, M8; created_at, created_by and last_admin_reset_at are already recorded); core.actions.new_approver_wait_hours: a lowered value applies only after the old wait has passed, and lowering publishes core.user.approver_changed.v1 (M8, with its only reader, the action framework)",
-        "audit log, rest: GET /audit-log and /audit-log/{seq}; TC-CORE-24 (every mutating endpoint once, one entry per changed item); create-tenant's core.tenant.created entry; the 48-hour 'could not run' entry of core.audit_log.verify",
-        "HTTPS-only listening and self-signed certificate (M0-R7); OpenAPI document access (M0-R13)",
         "carried from the licence slice: IOutboundDestinationGuard (TC-CORE-51); TC-CORE-31 (fairness across tenants and suspension, measured); the start-up reconciler that appends core.licence.activation_failed for an activation entry with no licences row (9.11); licence notifications at 30, 14, 7, 3, 1 days (notification service, M2); a module endpoint refused with forbidden.licence is wired but has no endpoint to test until M3",
         "web: console shell and session; screens sign in, home, general settings, role management, logs, application URL; Playwright",
         "GT-10 tenant isolation suite; M1 exit test; independent review; M1 report"
@@ -57,7 +56,11 @@
         "D-M1-24: a development licence refused by a release build answers validation.licence_signature ('This file is not a valid Lepide licence.'); core.md 9.5 names no separate code",
         "D-M1-25: a tenant mismatch (SaaS licence for another tenant) answers validation.licence_installation; core.md 9.5 names no separate code",
         "D-M1-26: IModule.Built marks a module as existing at the current milestone; none is built at M1, so IsLicensed is false for every product module whatever the licence says",
-        "D-M1-27: the pipeline's build stage also compiles the Release configuration with warnings as errors, because it compiles different code"
+        "D-M1-27: the pipeline's build stage also compiles the Release configuration with warnings as errors, because it compiles different code",
+        "D-M1-28: the API description (/openapi/v1.json) is served only in the Development and Testing environments; an installed server does not publish it (M0-R13). The web client is generated from the committed document",
+        "D-M1-29: the server's TLS certificate is server-certificate.pfx in the keys folder, created self-signed on first start (RSA 2048, five years, the machine's names and localhost); its password is kept beside it protected with DPAPI. Replacing it is a file swap until Lepide.Admin offers it (M11)",
+        "D-M1-30: the development server listens on LEPIDE_HTTPS_PORT (the Vite proxy expects 5001); there is no HTTP listener in any environment except the in-memory test host",
+        "D-M1-31: the audit-log list answers 400 request.filter_required without both ends of the date range and 400 request.range_too_long beyond 366 days; core.md 4.5 names no codes"
       ]
     }
   },
@@ -66,30 +69,17 @@
     "date": "2026-12-02",
     "result": "passed",
     "counts": {
-      "unitServer": 47,
+      "unitServer": 48,
       "unitWeb": 19,
       "architecture": 20,
-      "integration": 101,
+      "integration": 107,
       "contract": 1
     },
     "skipped": [
       "e2e (Playwright arrives later in M1)"
     ]
   },
-  "openDefects": [
-    {
-      "id": "M0-R7",
-      "severity": 3,
-      "summary": "Server does not listen on HTTPS only",
-      "fixBy": "M1"
-    },
-    {
-      "id": "M0-R13",
-      "severity": 4,
-      "summary": "OpenAPI document served anonymously in every environment",
-      "fixBy": "M1"
-    }
-  ],
+  "openDefects": [],
   "assumptionsVerified": [],
   "hardStops": [],
   "fixedDefects": [
@@ -118,6 +108,37 @@
       "summary": "Lepide.Admin did not compile in the Release configuration (unreachable code with warnings as errors) since the M1 database slice; the pipeline never built Release",
       "fixedIn": "M1 licence slice",
       "evidence": "build.ps1 build stage now compiles Release; it failed with CS0162 before the fix"
+    },
+    {
+      "id": "M0-R7",
+      "fixedIn": "M1 audit log and hosting slice",
+      "evidence": "scripts/deploy-dev.ps1 smoke test: HTTPS answers, plain HTTP does not"
+    },
+    {
+      "id": "M0-R13",
+      "fixedIn": "M1 audit log and hosting slice",
+      "evidence": "tests/integration/Hosting/ApiDescriptionTests.cs; deploy smoke test"
+    },
+    {
+      "id": "M1-D4",
+      "severity": 2,
+      "summary": "build.ps1 judged a stage only by the last native exit code, so an error thrown inside a stage (a script error) reported the stage as passed",
+      "fixedIn": "M1 audit log and hosting slice",
+      "evidence": "the deploy stage reported passed while deploy-dev.ps1 threw; after the fix it reported FAILED, then passed once the script was corrected"
+    },
+    {
+      "id": "M1-D5",
+      "severity": 3,
+      "summary": "Since 7dac619 (M0) the restore stage called 'scripts<VT>erify-vendor.ps1' (a vertical tab in place of \u000b), so the vendor checksums were never verified although M0-R12 was reported fixed",
+      "fixedIn": "M1 audit log and hosting slice",
+      "evidence": "exposed by M1-D4's fix (restore FAILED); after correcting the path the log shows both packages verified; correction appended to docs/milestones/M0-REPORT.md"
+    },
+    {
+      "id": "M1-D6",
+      "severity": 2,
+      "summary": "The first HTTPS server loaded its certificate with an ephemeral key, which Windows Schannel cannot use: the TLS handshake failed and the server answered nothing",
+      "fixedIn": "M1 audit log and hosting slice",
+      "evidence": "deploy smoke test failed (no answer on HTTPS) before the fix and passes after"
     }
   ]
 }

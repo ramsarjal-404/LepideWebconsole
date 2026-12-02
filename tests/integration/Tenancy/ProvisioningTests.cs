@@ -53,6 +53,42 @@ public sealed class ProvisioningTests
     }
 
     [Fact]
+    public async Task A_new_tenant_starts_its_audit_log_with_core_tenant_created_and_the_chain_verifies()
+    {
+        await using var installation = await TestInstallation.CreateAsync("Example Ltd", "https://a.lab.lepide.test");
+        var tenant = (await installation.NewProvisioning().ListTenantsAsync(CancellationToken.None)).Single().Tenant;
+
+        await using (var db = await installation.OpenAsOwnerAsync(tenant.DatabaseName))
+        {
+            Assert.Equal(1L, await Scalar<long>(db, "select count(*) from core.audit_log"));
+            Assert.Equal("core.tenant.created", await Scalar<string>(db, "select action from core.audit_log where seq = 1"));
+            Assert.Equal("service", await Scalar<string>(db, "select actor_kind from core.audit_log where seq = 1"));
+            Assert.Equal("Lepide.Admin", await Scalar<string>(db, "select actor_name from core.audit_log where seq = 1"));
+            Assert.Equal(tenant.Id.ToString(), await Scalar<string>(db, "select target_id from core.audit_log where seq = 1"));
+        }
+
+        // The entry is on the keyed chain: the server's verifier accepts it.
+        var time = TimeProvider.System;
+        var controlPlane = new Lepide.Infrastructure.Tenancy.ControlPlane(installation.Config);
+        var caches = new Lepide.Infrastructure.Tenancy.TenantCacheFactory(time);
+        var chain = new Lepide.Infrastructure.Audit.AuditChain(new Lepide.Infrastructure.Tenancy.TenantKeyRing(controlPlane, installation.MasterKey, caches), caches, time);
+        var verifier = new Lepide.Infrastructure.Audit.AuditVerifier(chain, controlPlane, new NoEventLog(), time);
+        var context = new Lepide.Infrastructure.Tenancy.TenantContext();
+        context.Set(tenant);
+        await using var app = await installation.OpenAsAppAsync(tenant.DatabaseName);
+        var result = await verifier.VerifyAsync(context, app, CancellationToken.None);
+        Assert.True(result.Ok, $"{result.Reason} at {result.FirstBadSeq}");
+        await controlPlane.DisposeAsync();
+    }
+
+    private sealed class NoEventLog : Lepide.Infrastructure.Audit.IAnchorEventLog
+    {
+        public void Write(Guid tenantId, long seq, byte[] hash)
+        {
+        }
+    }
+
+    [Fact]
     public async Task TC_CORE_32_a_second_init_is_refused()
     {
         await using var installation = await TestInstallation.CreateAsync();

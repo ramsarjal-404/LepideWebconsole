@@ -30,6 +30,22 @@ foreach (var module in modules)
     module.AddServices(builder.Services, builder.Configuration);
 }
 
+// Stack §3: the server listens on HTTPS only, on the configured port, with the installation's certificate (self-signed until replaced).
+// Under the test host (Testing) there is no socket at all, so nothing is configured there.
+if (!builder.Environment.IsEnvironment("Testing"))
+{
+    builder.WebHost.ConfigureKestrel(options =>
+    {
+        var services = options.ApplicationServices;
+        var configuration = services.GetRequiredService<Lepide.Infrastructure.Configuration.ServerConfiguration>();
+        var protector = services.GetRequiredService<Lepide.Infrastructure.Security.IMachineProtector>();
+        var host = System.Net.Dns.GetHostEntry(Environment.MachineName).HostName.ToLowerInvariant();
+        var certificate = ServerCertificate.LoadOrCreate(configuration.KeysDirectory, protector, [host, Environment.MachineName.ToLowerInvariant(), "localhost"],
+            TimeProvider.System);
+        options.ListenAnyIP(configuration.HttpsPort, listen => listen.UseHttps(certificate));
+    });
+}
+
 var app = builder.Build();
 
 app.UseExceptionHandler();
@@ -38,7 +54,11 @@ app.UseMiddleware<Lepide.Infrastructure.Security.RequestAuthenticationMiddleware
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
-app.MapOpenApi("/openapi/{documentName}.json").AllowAnonymousAccess();
+// The API description is for building and testing the product; an installed server does not publish it (M0-R13, D-M1-28).
+if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))
+{
+    app.MapOpenApi("/openapi/{documentName}.json").AllowAnonymousAccess();
+}
 
 var api = app.MapGroup("/api/v1").WithAccessRules();
 api.MapGet("/health", () => Results.Ok(new HealthResponse("ok", PlatformServices.InstanceId, ProductVersion.Current)))

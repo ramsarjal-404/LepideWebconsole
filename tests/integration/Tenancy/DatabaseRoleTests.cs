@@ -34,7 +34,29 @@ public sealed class DatabaseRoleTests : IAsyncLifetime
         return await command.ExecuteScalarAsync();
     }
 
-    private async Task InsertAuditRow(NpgsqlConnection connection, long seq, DateTimeOffset occurredAt) =>
+    /// <summary>
+    /// A new tenant's log starts with core.tenant.created; these tests insert rows of their own at fixed sequence numbers, so they start
+    /// from an empty log (the owner may delete; only UPDATE is refused to every role).
+    /// </summary>
+    private async Task ClearLogAsync()
+    {
+        await using var owner = await _installation.OpenAsOwnerAsync(_database);
+        await Run(owner, "delete from core.audit_log_checkpoints");
+        await Run(owner, "delete from core.audit_log");
+        await Run(owner, "update core.audit_log_head set last_seq = 0, last_hash = null");
+    }
+
+    private async Task InsertAuditRow(NpgsqlConnection connection, long seq, DateTimeOffset occurredAt)
+    {
+        if (seq == 1)
+        {
+            await ClearLogAsync();
+        }
+
+        await InsertRow(connection, seq, occurredAt);
+    }
+
+    private async Task InsertRow(NpgsqlConnection connection, long seq, DateTimeOffset occurredAt) =>
         await Run(connection, """
             insert into core.audit_log (seq, occurred_at, actor_kind, actor_name, action, outcome, summary, prev_hash, hash, canonical)
             values ($1, $2, 'service', 'Test', 'core.test.written', 'success', 'Test entry', '\x00', '\x01', '[]')

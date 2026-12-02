@@ -35,8 +35,10 @@ public sealed class AuthorisationMatrixTests(ServerFixture server) : IClassFixtu
             .ToList();
     }
 
+    // A value each placeholder's constraint accepts, so the route always matches: a number for :long and :int, otherwise an ID.
     private static string PathOf(Route route) =>
-        System.Text.RegularExpressions.Regex.Replace(route.Template, "\\{[^}]+\\}", _ => Guid.NewGuid().ToString());
+        System.Text.RegularExpressions.Regex.Replace(route.Template, "\\{[^}]+\\}",
+            m => m.Value.EndsWith(":long}", StringComparison.Ordinal) || m.Value.EndsWith(":int}", StringComparison.Ordinal) ? "1" : Guid.NewGuid().ToString());
 
     private HashSet<string> PermissionsOf(string builtInRole) =>
         server.Factory.Services.GetServices<IModule>().SelectMany(m => m.Permissions)

@@ -83,3 +83,12 @@ M0 depends on none of `08-ASSUMPTIONS-TO-VERIFY.md`. Stack §6's four findings w
 ## Decisions
 
 Recorded in [`../decisions/M0-decisions.md`](../decisions/M0-decisions.md): D-M0-01 (`IModule` in Infrastructure), D-M0-02 (lint rule as a repository script), D-M0-03 (`deploy` and `openapi` entries in the pipeline), D-M0-04 (HTTP smoke at M0; HTTPS at M1), D-M0-05 (design-system checksums differ from 25 November: the website serves the latest build), D-M0-06 (OpenAPI document path), D-M0-07 (resolved web package versions; Npgsql 10.0.4), D-M0-08 (stages judged by exit code). To be brought back into the pack's `docs/build/` at review.
+
+## Correction (2026-12-02, during M1)
+
+R12 was reported above as fixed. It was not effective: the fix in `7dac619` wrote the script path in `build.ps1` with a vertical-tab
+character in place of `\v` (`scripts<VT>erify-vendor.ps1`), so the restore stage called a command that does not exist. Because the
+pipeline then judged a stage only by the last native exit code, the error was ignored and the stage reported `passed`; the vendor
+checksums were never verified from M0 until this correction. Both defects were found in M1 and fixed together: the path is corrected, and a
+stage now fails on any error thrown inside it (recorded as M1-D4 and M1-D5 in `docs/build-state.json`). The first run after the fix
+verified both packages against `vendor/SHA256SUMS`: they match.
