@@ -36,7 +36,8 @@ public sealed class SignInTests(ServerFixture server) : IClassFixture<ServerFixt
         Assert.Equal(10, client.RecoveryCodes.Count);
         Assert.All(client.RecoveryCodes, c => Assert.Matches("^[ABCDEFGHJKMNPQRSTVWXYZ23456789]{5}-[ABCDEFGHJKMNPQRSTVWXYZ23456789]{5}$", c));
         Assert.Contains("core.home.view", session.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()));
-        Assert.Equal("none", session.GetProperty("licence").GetProperty("status").GetString());
+        // core.md §9.5: Lepide.Admin activates the development licence for every tenant a development build creates.
+        Assert.Equal("active", session.GetProperty("licence").GetProperty("status").GetString());
         var userId = session.GetProperty("user").GetProperty("id").GetGuid();
         Assert.Equal(1L, await TestUsers.Scalar<long>(server, server.TenantA,
             "select count(*) from core.audit_log where action = 'core.user.signed_in' and actor_id = $1", userId));

@@ -12,6 +12,12 @@ public interface IModule
 {
     string Name { get; }
 
+    /// <summary>
+    /// True once the module exists at the current milestone (07-BUILD-ORDER.md). A module that is not built is never licensed, whatever a
+    /// licence or the Testing override says (core.md §9.5).
+    /// </summary>
+    bool Built => false;
+
     /// <summary>Permissions the module registers, and which built-in roles hold each (core.md §5, §9.6).</summary>
     IReadOnlyList<PermissionDefinition> Permissions => [];
 

@@ -4,5 +4,6 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../server/Lepide.Infrastructure/Lepide.Infrastructure.csproj" />
   </ItemGroup>
 </Project>

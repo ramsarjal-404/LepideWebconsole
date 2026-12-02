@@ -37,6 +37,17 @@ public sealed class TestingTimeProvider : TimeProvider, IAdvanceableClock
 
 public sealed record AdvanceTimeRequest(int? Seconds);
 
+/// <summary>The Testing build's entitlement override for one tenant (core.md §9.14); each part optional.</summary>
+public sealed record EntitlementOverride(string[]? Modules, string? State, Dictionary<string, long?>? Limits);
+
+/// <summary>Holds the Testing overrides; implemented by Core's entitlements.</summary>
+public interface IEntitlementOverrides
+{
+    void Set(Guid tenantId, EntitlementOverride value);
+
+    void Clear(Guid tenantId);
+}
+
 public sealed record RunJobRequest(JsonNode? Payload);
 
 /// <summary>
@@ -47,7 +58,7 @@ public static class TestingHooks
 {
     public static void Map(IEndpointRouteBuilder api)
     {
-        var group = api.MapGroup("/testing").WithTags("Testing").ExcludeFromDescription();
+        var group = api.MapGroup("/testing").WithTags("Testing").ExcludeFromDescription().AllowedWhenReadOnly();
         group.MapPost("/advance-time", (AdvanceTimeRequest body, IAdvanceableClock clock) =>
         {
             if (body.Seconds is not > 0)
@@ -60,6 +71,17 @@ public static class TestingHooks
         }).RequireAuthenticated().NoAuditEntry("Testing hook (core.md 9.14)");
 
         group.MapPost("/run-job/{type}", RunJobAsync).RequireAuthenticated().NoAuditEntry("Testing hook (core.md 9.14)");
+
+        group.MapPut("/entitlements", (EntitlementOverride body, TenantContext tenant, IEntitlementOverrides overrides) =>
+        {
+            overrides.Set(tenant.TenantId, body);
+            return Results.NoContent();
+        }).RequireAuthenticated().NoAuditEntry("Testing hook (core.md 9.14)");
+        group.MapDelete("/entitlements", (TenantContext tenant, IEntitlementOverrides overrides) =>
+        {
+            overrides.Clear(tenant.TenantId);
+            return Results.NoContent();
+        }).RequireAuthenticated().NoAuditEntry("Testing hook (core.md 9.14)");
     }
 
     /// <summary>Queues one job of the type in the caller's tenant, runs it now and returns how it ended.</summary>

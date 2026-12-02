@@ -21,6 +21,15 @@ public interface IRequestAuthenticator
 /// <summary>Marks an endpoint that an API key may never call (core.md §5): <c>403 forbidden.interactive_only</c>.</summary>
 public sealed class InteractiveOnlyAttribute : Attribute;
 
+/// <summary>Marks a changing endpoint that still works while the licence is expired and the console is read-only (core.md §9.5).</summary>
+public sealed class AllowedWhenReadOnlyAttribute : Attribute;
+
+/// <summary>Marks the endpoints of a product module: refused with 403 forbidden.licence when the module is not licensed (core.md §9.5).</summary>
+public sealed class ModuleEndpointAttribute(string module) : Attribute
+{
+    public string Module { get; } = module;
+}
+
 /// <summary>Marks a successful mutating endpoint that is exempt from the audit-entry rule, with the reason (core.md §9.11).</summary>
 public sealed class NoAuditEntryAttribute(string reason) : Attribute
 {
@@ -31,6 +40,9 @@ public static class AccessRuleExtensions
 {
     public static TBuilder InteractiveOnly<TBuilder>(this TBuilder builder) where TBuilder : IEndpointConventionBuilder
         => builder.WithMetadata(new InteractiveOnlyAttribute());
+
+    public static TBuilder AllowedWhenReadOnly<TBuilder>(this TBuilder builder) where TBuilder : IEndpointConventionBuilder
+        => builder.WithMetadata(new AllowedWhenReadOnlyAttribute());
 
     public static TBuilder NoAuditEntry<TBuilder>(this TBuilder builder, string reason) where TBuilder : IEndpointConventionBuilder
         => builder.WithMetadata(new NoAuditEntryAttribute(reason));
@@ -190,6 +202,21 @@ public sealed class AccessEnforcementFilter : IEndpointFilter
         if (caller.Kind == CallerKind.ApiKey && endpoint!.Metadata.GetMetadata<InteractiveOnlyAttribute>() is not null)
         {
             return AuthProblems.InteractiveOnly();
+        }
+
+        // Licensing (core.md §9.5): a module's endpoints need its licence; an expired licence makes the console read-only.
+        if (caller.IsSignedIn && http.RequestServices.GetService<IEntitlements>() is { } entitlements)
+        {
+            if (endpoint!.Metadata.GetMetadata<ModuleEndpointAttribute>() is { } module && !await entitlements.IsLicensedAsync(module.Module, http.RequestAborted))
+            {
+                return AuthProblems.Forbidden("forbidden.licence", "Your licence does not include this module.");
+            }
+
+            if (IsMutating(http.Request.Method) && endpoint.Metadata.GetMetadata<AllowedWhenReadOnlyAttribute>() is null
+                && await entitlements.GetStateAsync(http.RequestAborted) == "expired")
+            {
+                return AuthProblems.Forbidden("forbidden.licence_expired", "Your licence has expired. The console is read-only until a licence is activated.");
+            }
         }
 
         var result = await next(context);

@@ -27,6 +27,8 @@ public static class CoreJobTypes
         new("core.sessions.cleanup", SessionsCleanup, "0 * * * *", "Etc/UTC"),
         new("core.jobs.cleanup", JobsCleanup, "30 3 * * *"),
         new("core.secrets.sweep", SecretsSweep, "*/10 * * * *", "Etc/UTC"),
+        new("core.licence.check", "core.licence.check", "10 0 * * *"),
+        new("core.licence.meter", "core.licence.meter", "30 1 * * *"),
     ];
 }
 

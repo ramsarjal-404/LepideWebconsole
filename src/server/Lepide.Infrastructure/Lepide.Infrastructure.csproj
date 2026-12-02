@@ -13,6 +13,7 @@
     <PackageReference Include="Serilog.AspNetCore" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" />
     <PackageReference Include="Cronos" />
+    <PackageReference Include="BouncyCastle.Cryptography" />
     <PackageReference Include="Otp.NET" />
   </ItemGroup>
 </Project>

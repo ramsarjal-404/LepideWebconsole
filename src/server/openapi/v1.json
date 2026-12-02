@@ -767,6 +767,54 @@
           }
         }
       }
+    },
+    "/api/v1/licence": {
+      "get": {
+        "tags": [
+          "Licence"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/licence/activate": {
+      "post": {
+        "tags": [
+          "Licence"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/licence/refresh": {
+      "post": {
+        "tags": [
+          "Licence"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/licence/usage": {
+      "get": {
+        "tags": [
+          "Licence"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1191,6 +1239,9 @@
     },
     {
       "name": "Jobs"
+    },
+    {
+      "name": "Licence"
     }
   ]
 }

@@ -20,7 +20,7 @@ public static class AuthEndpoints
 {
     public static void Map(IEndpointRouteBuilder api)
     {
-        var auth = api.MapGroup("/auth").WithTags("Sign-in");
+        var auth = api.MapGroup("/auth").WithTags("Sign-in").AllowedWhenReadOnly();
 
         auth.MapPost("/sign-in", (HttpContext http, SignInRequest body, SignInFlow flow, CancellationToken ct) => flow.SignInAsync(http, body, ct))
             .AllowAnonymousAccess()
@@ -48,14 +48,15 @@ public static class AuthEndpoints
 
     /// <summary>GET /session: everything the shell needs (core.md §9.9).</summary>
     private static async Task<IResult> GetSessionAsync(Caller caller, TenantContext tenant, TenantSession session, ISettings settings,
-        ControlPlane controlPlane, IEnumerable<IModule> modules, SecondFactor secondFactor, CancellationToken ct)
+        ControlPlane controlPlane, IEnumerable<IModule> modules, SecondFactor secondFactor, Licensing.EntitlementsStore store, IEntitlements entitlements,
+        TimeProvider time, CancellationToken ct)
     {
         var deployment = await DeploymentAsync(controlPlane, tenant, ct);
         var permissions = caller.Permissions.Keys
             .Where(k => deployment.PrimaryTenant || !(k.StartsWith("core.installation.", StringComparison.Ordinal) || k.StartsWith("core.backups.", StringComparison.Ordinal)))
             .Order(StringComparer.Ordinal)
             .ToList();
-        var licence = await LicenceSummaryAsync(controlPlane, tenant, ct);
+        var licence = await LicenceSummaryAsync(store, entitlements, tenant, modules, time, ct);
 
         object? user = null;
         var roles = new List<object>();
@@ -112,7 +113,7 @@ public static class AuthEndpoints
                 accessible = licence.Modules.Contains(m.Name) && permissions.Any(p => p.StartsWith(m.Name + ".", StringComparison.Ordinal)),
             }),
             features = Array.Empty<string>(),
-            licence = new { status = licence.Status, validTo = licence.ValidTo, graceEndsOn = (DateTimeOffset?)null, daysRemaining = licence.DaysRemaining, readOnly = false, overMetrics = Array.Empty<string>() },
+            licence = new { status = licence.Status, validTo = licence.ValidTo, graceEndsOn = licence.GraceEndsOn, daysRemaining = licence.DaysRemaining, readOnly = licence.ReadOnly, overMetrics = Array.Empty<string>() },
             deployment = new { profile = "self_hosted", primaryTenant = deployment.PrimaryTenant, multiTenant = deployment.MultiTenant },
             settings = new
             {
@@ -154,25 +155,25 @@ public static class AuthEndpoints
         return new Deployment(primary, reader.GetInt64(1) > 1);
     }
 
-    public sealed record LicenceSummary(string Status, DateTimeOffset? ValidTo, int? DaysRemaining, IReadOnlySet<string> Modules);
+    public sealed record LicenceSummary(string Status, DateTimeOffset? ValidTo, DateTimeOffset? GraceEndsOn, int? DaysRemaining, IReadOnlySet<string> Modules,
+        bool ReadOnly);
 
-    /// <summary>The tenant's licence as stored in the control plane; status "none" when there is none (core.md §9.5).</summary>
-    public static async Task<LicenceSummary> LicenceSummaryAsync(ControlPlane controlPlane, TenantContext tenant, CancellationToken ct)
+    /// <summary>The tenant's licence for the shell (core.md §9.5, §9.9); status "none" when there is none.</summary>
+    public static async Task<LicenceSummary> LicenceSummaryAsync(Licensing.EntitlementsStore store, IEntitlements entitlements, TenantContext tenant,
+        IEnumerable<IModule> modules, TimeProvider time, CancellationToken ct)
     {
-        await using var connection = await controlPlane.OpenAsync(ct);
-        await using var command = new NpgsqlCommand("select document::text, valid_to, status from licences where tenant_id = $1", connection);
-        command.Parameters.AddWithValue(tenant.TenantId);
-        await using var reader = await command.ExecuteReaderAsync(ct);
-        if (!await reader.ReadAsync(ct))
+        var stored = await store.GetAsync(tenant, ct);
+        var status = Lepide.Infrastructure.Licensing.LicenceStatus.Of(stored?.Document, time.GetUtcNow());
+        var licensed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var module in modules.Where(m => m.Name != ModuleNames.Core))
         {
-            return new LicenceSummary("none", null, null, new HashSet<string>());
+            if (await entitlements.IsLicensedAsync(module.Name, ct))
+            {
+                licensed.Add(module.Name);
+            }
         }
 
-        using var document = JsonDocument.Parse(reader.GetString(0));
-        var modules = document.RootElement.TryGetProperty("modules", out var m)
-            ? m.EnumerateArray().Select(e => e.GetString()!).ToHashSet(StringComparer.Ordinal)
-            : [];
-        var validTo = reader.GetFieldValue<DateTimeOffset>(1);
-        return new LicenceSummary(reader.GetString(2), validTo, (int)Math.Ceiling((validTo - DateTimeOffset.UtcNow).TotalDays), modules);
+        return new LicenceSummary(status.Status, stored?.Document.ValidTo, status.GraceEndsOn, status.DaysRemaining, licensed,
+            await entitlements.GetStateAsync(ct) == "expired");
     }
 }

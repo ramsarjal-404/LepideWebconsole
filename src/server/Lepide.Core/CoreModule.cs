@@ -24,6 +24,14 @@ public sealed class CoreModule : IModule
         services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Jobs.SessionsCleanupJob>();
         services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Jobs.JobsCleanupJob>();
         services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Jobs.SecretsSweepJob>();
+        services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Licensing.LicenceCheckJob>();
+        services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Licensing.LicenceMeterJob>();
+        services.AddSingleton(sp => new Licensing.BuiltModules(sp.GetServices<Lepide.Infrastructure.Modules.IModule>()));
+        services.AddSingleton<Licensing.EntitlementsStore>();
+        services.AddSingleton<Lepide.Infrastructure.Testing.IEntitlementOverrides>(sp => sp.GetRequiredService<Licensing.EntitlementsStore>());
+        services.AddScoped<Lepide.Contracts.Platform.IEntitlements, Licensing.Entitlements>();
+        services.AddScoped<Licensing.LicenceService>();
+        services.AddSingleton<Lepide.Infrastructure.Jobs.IModuleGate, Licensing.EntitlementModuleGate>();
         services.AddSingleton<Auth.AccessEvaluator>();
         services.AddSingleton<Auth.SecondFactor>();
         services.AddSingleton<Auth.SignInRateLimiter>();
@@ -42,5 +50,6 @@ public sealed class CoreModule : IModule
         Access.ApiKeysEndpoints.Map(api);
         Lepide.Core.Settings.SettingsEndpoints.Map(api);
         Jobs.JobsEndpoints.Map(api);
+        Licensing.LicenceEndpoints.Map(api);
     }
 }

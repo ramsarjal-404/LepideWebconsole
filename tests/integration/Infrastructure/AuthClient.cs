@@ -81,6 +81,14 @@ public sealed class AuthClient(ServerFixture server, string host, string address
 
     public Task<HttpResponseMessage> GetAsync(string path) => SendAsync(HttpMethod.Get, path);
 
+    /// <summary>A POST with a ready-made body (multipart uploads).</summary>
+    public Task<HttpResponseMessage> PostContentAsync(string path, HttpContent content)
+    {
+        var request = Request(HttpMethod.Post, path);
+        request.Content = content;
+        return Http.SendAsync(request);
+    }
+
     public Task<HttpResponseMessage> PatchAsync(string path, object? body = null) => SendAsync(HttpMethod.Patch, path, body);
 
     public Task<HttpResponseMessage> PutAsync(string path, object? body = null) => SendAsync(HttpMethod.Put, path, body);

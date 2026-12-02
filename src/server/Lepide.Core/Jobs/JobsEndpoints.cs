@@ -24,7 +24,7 @@ public static class JobsEndpoints
         // Per item: core.jobs.view sees and cancels the caller's own jobs; core.jobs.manage every job.
         jobs.MapGet("", ListAsync).RequirePermission(CorePermissions.JobsView, CorePermissions.JobsManage);
         jobs.MapGet("/{id:guid}", GetAsync).RequirePermission(CorePermissions.JobsView, CorePermissions.JobsManage);
-        jobs.MapPost("/{id:guid}/cancel", CancelAsync).RequirePermission(CorePermissions.JobsView, CorePermissions.JobsManage);
+        jobs.MapPost("/{id:guid}/cancel", CancelAsync).RequirePermission(CorePermissions.JobsView, CorePermissions.JobsManage).AllowedWhenReadOnly();
 
         api.MapGet("/audit-log/integrity", IntegrityAsync).RequirePermission(CorePermissions.AuditLogView).WithTags("Audit log");
     }

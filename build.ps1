@@ -79,6 +79,9 @@ $stages = @{
         Invoke-Step 'build' {
             dotnet build $Solution --no-restore --nologo -warnaserror
             if ($LASTEXITCODE -ne 0) { return }
+            # The release configuration compiles different code (no development licence key): it must build too.
+            dotnet build $Solution --no-restore --nologo -warnaserror -c Release
+            if ($LASTEXITCODE -ne 0) { return }
             Push-Location $Web; try { npm run --silent build } finally { Pop-Location }
         }
     }

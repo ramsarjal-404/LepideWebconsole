@@ -43,11 +43,8 @@ public sealed class CommandLine
 /// </summary>
 public static class OperatorCheck
 {
-#if LEPIDE_DEVELOPMENT_LICENCE
-    public const bool NonInteractiveAllowed = true;
-#else
-    public const bool NonInteractiveAllowed = false;
-#endif
+    // A property, not a constant: the release configuration compiles the refusal path as reachable code (warnings are errors).
+    public static bool NonInteractiveAllowed { get; } = Lepide.Infrastructure.Licensing.LicenceKeys.DevelopmentBuild;
 
     public static async Task RequireAsync(CommandLine arguments, ServerConfiguration config, MasterKey key, CancellationToken ct)
     {

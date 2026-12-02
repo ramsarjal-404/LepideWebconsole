@@ -203,6 +203,9 @@ public sealed class Provisioning(ServerConfiguration config, MasterKey masterKey
                 await Exec(control, null, "insert into tenant_hosts (host, tenant_id, is_primary, created_at) values ($1, $2, true, $3)", ct, host, tenantId, now);
             }
 
+            // (6a) A development build activates the development licence (core.md §9.5).
+            await ActivateDevelopmentLicenceAsync(control, tenantId, now, ct);
+
             // (7)
             await Exec(control, null, "update tenants set status = 'active', updated_at = $2 where id = $1", ct, tenantId, now);
             log.WriteLine($"Tenant {name} created ({tenantId}, database {database}).");
@@ -248,6 +251,28 @@ public sealed class Provisioning(ServerConfiguration config, MasterKey masterKey
         var ciphertext = Aead.Seal(tenantKey, value, [.. tenantId.ToByteArray(), .. id.ToByteArray()]);
         await Exec(db, tx, "insert into core.secrets (id, purpose, ciphertext, key_version, created_at) values ($1, $2, $3, $4, $5)", ct,
             id, purpose, ciphertext, TenantKeyRing.CurrentKeyVersion, now);
+    }
+
+    private static async Task ActivateDevelopmentLicenceAsync(NpgsqlConnection control, Guid tenantId, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var resource = typeof(Provisioning).Assembly.GetManifestResourceStream("development.lic");
+        if (resource is null || !OperatorCheck.NonInteractiveAllowed)
+        {
+            return;
+        }
+
+        using var buffer = new MemoryStream();
+        await resource.CopyToAsync(buffer, ct);
+        var signed = Lepide.Infrastructure.Licensing.LicenceCodec.Parse(buffer.ToArray());
+        await using var idCommand = new NpgsqlCommand("select value #>> '{}' from installation_settings where key = 'installation.id'", control);
+        var installationId = Guid.Parse((string)(await idCommand.ExecuteScalarAsync(ct))!);
+        var document = Lepide.Infrastructure.Licensing.LicenceVerifier.Verify(signed, Lepide.Infrastructure.Licensing.LicenceKeys.Trusted,
+            new Lepide.Infrastructure.Licensing.LicenceCheckContext(now, installationId, tenantId, "self_hosted", true, null));
+        await Exec(control, null, """
+            insert into licences (tenant_id, document, signature, key_id, provider, valid_from, valid_to, status, activated_at, activated_by, last_checked_at)
+            values ($1, $2::jsonb, $3, $4, 'signed_file', $5, $6, $7, $8, 'Lepide.Admin', $8)
+            """, ct, tenantId, signed.Licence.ToJsonString(), signed.Signature, signed.KeyId, document.ValidFrom, document.ValidTo,
+            Lepide.Infrastructure.Licensing.LicenceStatus.Of(document, now).Status, now);
     }
 
     private async Task RemoveTenantAsync(NpgsqlConnection control, Guid tenantId, string database, bool databaseCreated, CancellationToken ct)

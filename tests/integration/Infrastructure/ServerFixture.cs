@@ -40,6 +40,11 @@ public class ServerFixture : IAsyncLifetime
     /// <summary>The background job loop is off unless a fixture turns it on: tests drive the engine one pass at a time.</summary>
     protected virtual bool RunJobLoop => false;
 
+    /// <summary>Lets a fixture replace server services (for example which modules count as built).</summary>
+    protected virtual void ConfigureServices(IServiceCollection services)
+    {
+    }
+
     public async Task InitializeAsync()
     {
         Installation = await TestInstallation.CreateAsync("Tenant A Ltd", "https://" + HostA);
@@ -67,6 +72,7 @@ public class ServerFixture : IAsyncLifetime
                 services.AddScoped<Lepide.Contracts.Platform.IJobHandler, TestJobs.CancellableJob>();
                 services.AddScoped<Lepide.Contracts.Platform.IEventHandler, TestJobs.AlwaysFails>();
                 services.AddScoped<Lepide.Contracts.Platform.IEventHandler, TestJobs.Records>();
+                ConfigureServices(services);
             });
         });
     }

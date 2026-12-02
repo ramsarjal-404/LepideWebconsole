@@ -10,4 +10,8 @@
     <PackageReference Include="Npgsql" />
     <PackageReference Include="Otp.NET" />
   </ItemGroup>
+  <!-- core.md §9.5: a development build activates the development licence for every tenant it creates. A release build never carries it. -->
+  <ItemGroup Condition="'$(Configuration)' != 'Release'">
+    <EmbeddedResource Include="../../../tests/fixtures/licences/development.lic" LogicalName="development.lic" />
+  </ItemGroup>
 </Project>

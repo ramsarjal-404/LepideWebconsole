@@ -47,7 +47,8 @@ api.MapGet("/health", () => Results.Ok(new HealthResponse("ok", PlatformServices
 
 foreach (var module in modules)
 {
-    module.MapEndpoints(api);
+    // A product module's endpoints are refused while the tenant's licence does not include it (core.md §9.5).
+    module.MapEndpoints(module.Name == Lepide.Contracts.ModuleNames.Core ? api : api.MapGroup("").WithMetadata(new ModuleEndpointAttribute(module.Name)));
 }
 
 if (app.Services.GetRequiredService<TestingSwitches>().Enabled)
