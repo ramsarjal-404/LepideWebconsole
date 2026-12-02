@@ -25,6 +25,13 @@ public sealed record NewPasswordRequest(string? NewPassword);
 
 public sealed record ChangePasswordRequest(string? CurrentPassword, string? NewPassword);
 
+/// <summary>What the first sign-in step says comes next: change_password, enrol_mfa or second_factor.</summary>
+public sealed record SignInNextResponse(string Next);
+
+public sealed record EnrolmentResponse(string Secret, string OtpauthUri);
+
+public sealed record RecoveryCodesResponse(IReadOnlyList<string> RecoveryCodes);
+
 /// <summary>The sign-in and account rules of core.md §9.2, used by the endpoints in <see cref="AuthEndpoints"/>.</summary>
 public sealed class SignInFlow(
     TenantContext tenant,
@@ -146,7 +153,7 @@ public sealed class SignInFlow(
             """, ct, Guid.CreateVersion7(), SecondFactor.TokenHash(token), user.Id, next, address.ToString(), now, now + TicketLife);
         await session.CommitAsync(ct);
         AuthCookies.SetPreAuth(http.Response, token);
-        return Results.Ok(new { next });
+        return Results.Ok(new SignInNextResponse(next));
     }
 
     private async Task<LocalUser?> FindLocalUserAsync(string login, CancellationToken ct)
@@ -347,7 +354,7 @@ public sealed class SignInFlow(
         session.Append(new AuditEntry("core.user.password_changed", $"{login} changed their password", TargetKind: "user", TargetId: userId.ToString(),
             TargetName: login, Actor: new AuditActor("user", userId, caller.DisplayName)));
         await session.CommitAsync(ct);
-        return Results.Ok(new { next });
+        return Results.Ok(new SignInNextResponse(next));
     }
 
     private async Task<(string Login, string Hash)> LoginAndHashAsync(Guid userId, CancellationToken ct)
@@ -382,7 +389,7 @@ public sealed class SignInFlow(
             TargetId: userId.ToString(), TargetName: login, Actor: new AuditActor("user", userId, caller.DisplayName)));
         await session.CommitAsync(ct);
 
-        return Results.Ok(new { secret = Base32Encoding.ToString(secret), otpauthUri = SecondFactor.OtpAuthUri(login, secret) });
+        return Results.Ok(new EnrolmentResponse(Base32Encoding.ToString(secret), SecondFactor.OtpAuthUri(login, secret)));
     }
 
     /// <summary>POST /auth/mfa/enrol/confirm</summary>
@@ -427,7 +434,7 @@ public sealed class SignInFlow(
         session.Append(new AuditEntry("core.user.mfa_enrolled", $"{login} enrolled a second factor", TargetKind: "user", TargetId: userId.ToString(),
             TargetName: login, Actor: new AuditActor("user", userId, caller.DisplayName)));
         await CompleteSignInAsync(http, userId, "totp", ct);
-        return Results.Ok(new { recoveryCodes = codes });
+        return Results.Ok(new RecoveryCodesResponse(codes));
     }
 
     /// <summary>Consumes the ticket, creates the session and its cookie, and records the sign-in (in the session's open transaction, if any).</summary>
@@ -508,7 +515,7 @@ public sealed class SignInFlow(
         session.Append(new AuditEntry("core.user.recovery_codes_replaced", $"{caller.DisplayName} replaced their recovery codes",
             TargetKind: "user", TargetId: userId.ToString(), TargetName: caller.DisplayName));
         await session.CommitAsync(ct);
-        return Results.Ok(new { recoveryCodes = codes });
+        return Results.Ok(new RecoveryCodesResponse(codes));
     }
 
     /// <summary>POST /auth/password: local users; revokes the user's other sessions.</summary>

@@ -75,6 +75,9 @@ $stages = @{
             dotnet restore $Solution --locked-mode --nologo
             if ($LASTEXITCODE -ne 0) { return }
             Push-Location $Web; try { npm ci --no-audit --no-fund } finally { Pop-Location }
+            if ($LASTEXITCODE -ne 0) { return }
+            # The end-to-end suite has its own packages and Chromium (downloaded into the user's cache; allowed by the build command).
+            Push-Location (Join-Path $Root 'tests\e2e'); try { npm ci --no-audit --no-fund; if ($LASTEXITCODE -eq 0) { npx playwright install chromium } } finally { Pop-Location }
         }
     }
     lint         = {
@@ -101,7 +104,15 @@ $stages = @{
     }
     architecture = { Invoke-Step 'architecture' { Invoke-DotnetTest 'tests\architecture\Lepide.Tests.Architecture.csproj' 'architecture' } }
     integration  = { Invoke-Step 'integration' { Invoke-DotnetTest 'tests\integration\Lepide.Tests.Integration.csproj' 'integration' } }
-    contract     = { Invoke-Step 'contract' { Invoke-DotnetTest 'tests\contract\Lepide.Tests.Contract.csproj' 'contract' } }
+    contract     = {
+        Invoke-Step 'contract' {
+            Invoke-DotnetTest 'tests\contract\Lepide.Tests.Contract.csproj' 'contract'
+            if ($LASTEXITCODE -ne 0) { return }
+            # The web client's types are generated from the same document (stack §2): regenerate them in openapi, check them otherwise.
+            $script = if ($env:LEPIDE_UPDATE_OPENAPI -eq '1') { 'api:generate' } else { 'api:check' }
+            Push-Location $Web; try { npm run --silent $script } finally { Pop-Location }
+        }
+    }
     e2e          = {
         if (Test-Path (Join-Path $Root 'tests\e2e\playwright.config.ts')) {
             Invoke-Step 'e2e' {

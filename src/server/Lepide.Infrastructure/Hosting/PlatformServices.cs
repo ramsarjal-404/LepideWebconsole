@@ -19,7 +19,8 @@ public static class PlatformServices
     {
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IMachineProtector, DpapiMachineProtector>();
-        services.TryAddSingleton(sp => ServerConfiguration.Load(path: null, sp.GetRequiredService<IMachineProtector>()));
+        // LEPIDE_CONFIG names another server.json (a test installation's); otherwise %ProgramData%\Lepide\server.json.
+        services.TryAddSingleton(sp => ServerConfiguration.Load(Environment.GetEnvironmentVariable("LEPIDE_CONFIG"), sp.GetRequiredService<IMachineProtector>()));
         services.TryAddSingleton(sp => MasterKey.Load(sp.GetRequiredService<ServerConfiguration>().KeysDirectory, sp.GetRequiredService<IMachineProtector>()));
         services.TryAddSingleton<ControlPlane>();
         services.TryAddSingleton<TenantRegistry>();

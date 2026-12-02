@@ -25,25 +25,30 @@ public static class AuthEndpoints
         auth.MapPost("/sign-in", (HttpContext http, SignInRequest body, SignInFlow flow, CancellationToken ct) => flow.SignInAsync(http, body, ct))
             .AllowAnonymousAccess()
             // D-M1-05: success creates only a five-minute ticket; the sign-in is audited when it completes (core.user.signed_in) or fails.
-            .NoAuditEntry("audited at completion as core.user.signed_in, or as core.user.sign_in_failed");
+            .NoAuditEntry("audited at completion as core.user.signed_in, or as core.user.sign_in_failed")
+            .Produces<SignInNextResponse>();
         auth.MapPost("/sign-in/verify", (HttpContext http, CodeRequest body, SignInFlow flow, CancellationToken ct) => flow.VerifyAsync(http, body, ct))
             .RequirePreSignIn();
         auth.MapPost("/sign-in/password", (NewPasswordRequest body, SignInFlow flow, CancellationToken ct) => flow.ReplaceTemporaryPasswordAsync(body, ct))
-            .RequirePreSignIn();
+            .RequirePreSignIn()
+            .Produces<SignInNextResponse>();
         auth.MapPost("/mfa/enrol", (SignInFlow flow, CancellationToken ct) => flow.StartEnrolmentAsync(ct))
-            .RequirePreSignIn();
+            .RequirePreSignIn()
+            .Produces<EnrolmentResponse>();
         auth.MapPost("/mfa/enrol/confirm", (HttpContext http, CodeRequest body, SignInFlow flow, CancellationToken ct) => flow.ConfirmEnrolmentAsync(http, body, ct))
-            .RequirePreSignIn();
+            .RequirePreSignIn()
+            .Produces<RecoveryCodesResponse>();
         auth.MapPost("/second-factor", (CodeRequest body, SignInFlow flow, CancellationToken ct) => flow.ReverifyAsync(body, ct))
             .RequireAuthenticated().InteractiveOnly();
         auth.MapPost("/mfa/recovery-codes", (CodeRequest body, SignInFlow flow, CancellationToken ct) => flow.ReplaceRecoveryCodesAsync(body, ct))
-            .RequireAuthenticated().InteractiveOnly();
+            .RequireAuthenticated().InteractiveOnly()
+            .Produces<RecoveryCodesResponse>();
         auth.MapPost("/password", (ChangePasswordRequest body, SignInFlow flow, CancellationToken ct) => flow.ChangePasswordAsync(body, ct))
             .RequireAuthenticated().InteractiveOnly();
         auth.MapPost("/sign-out", (HttpContext http, SignInFlow flow, CancellationToken ct) => flow.SignOutAsync(http, ct))
             .RequireAuthenticated().InteractiveOnly();
 
-        api.MapGet("/session", GetSessionAsync).RequireAuthenticated().WithTags("Sign-in");
+        api.MapGet("/session", GetSessionAsync).RequireAuthenticated().WithTags("Sign-in").Produces<SessionResponse>();
     }
 
     /// <summary>GET /session: everything the shell needs (core.md §9.9).</summary>
@@ -58,8 +63,8 @@ public static class AuthEndpoints
             .ToList();
         var licence = await LicenceSummaryAsync(store, entitlements, tenant, modules, time, ct);
 
-        object? user = null;
-        var roles = new List<object>();
+        SessionUser? user = null;
+        var roles = new List<SessionRole>();
         if (caller.Kind == CallerKind.User)
         {
             await using (var command = await session.CommandAsync("""
@@ -69,16 +74,8 @@ public static class AuthEndpoints
             await using (var reader = await command.ExecuteReaderAsync(ct))
             {
                 await reader.ReadAsync(ct);
-                user = new
-                {
-                    id = reader.GetGuid(0),
-                    displayName = reader.GetString(1),
-                    login = reader.GetString(2),
-                    email = reader.IsDBNull(3) ? null : reader.GetString(3),
-                    kind = reader.GetString(4),
-                    builtIn = reader.GetBoolean(5),
-                    recoveryCodesLeft = reader.GetInt32(6),
-                };
+                user = new SessionUser(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3),
+                    reader.GetString(4), reader.GetBoolean(5), reader.GetInt32(6));
             }
 
             await using (var command = await session.CommandAsync("""
@@ -89,7 +86,8 @@ public static class AuthEndpoints
             {
                 while (await reader.ReadAsync(ct))
                 {
-                    roles.Add(new { id = reader.GetGuid(0), name = reader.GetString(1), scope = reader.IsDBNull(2) ? (JsonElement?)null : JsonDocument.Parse(reader.GetString(2)).RootElement.Clone() });
+                    var scope = reader.IsDBNull(2) ? null : JsonSerializer.Deserialize<SessionScope>(reader.GetString(2), JsonSerializerOptions.Web);
+                    roles.Add(new SessionRole(reader.GetGuid(0), reader.GetString(1), scope));
                 }
             }
         }
@@ -99,34 +97,21 @@ public static class AuthEndpoints
             ? await session.ScalarAsync<DateTimeOffset>("select expires_at from core.sessions where id = $1", ct, sid)
             : null;
 
-        return Results.Ok(new
-        {
+        return Results.Ok(new SessionResponse(
             user,
-            tenant = new { id = tenant.TenantId, name = tenant.Tenant.Name },
+            new SessionTenant(tenant.TenantId, tenant.Tenant.Name),
             roles,
             permissions,
-            modules = modules.Where(m => m.Name != ModuleNames.Core).Select(m => new
-            {
-                key = m.Name,
-                name = ModuleDisplayName(m.Name),
-                licensed = licence.Modules.Contains(m.Name),
-                accessible = licence.Modules.Contains(m.Name) && permissions.Any(p => p.StartsWith(m.Name + ".", StringComparison.Ordinal)),
-            }),
-            features = Array.Empty<string>(),
-            licence = new { status = licence.Status, validTo = licence.ValidTo, graceEndsOn = licence.GraceEndsOn, daysRemaining = licence.DaysRemaining, readOnly = licence.ReadOnly, overMetrics = Array.Empty<string>() },
-            deployment = new { profile = "self_hosted", primaryTenant = deployment.PrimaryTenant, multiTenant = deployment.MultiTenant },
-            settings = new
-            {
-                organisationName,
-                timeZone = await settings.GetAsync<string>(CoreSettings.TimeZone, ct),
-                dashboardRefreshMinutes = await settings.GetAsync<int>(CoreSettings.DashboardsRefreshMinutes, ct),
-                aiEnabled = false,
-                idleTimeoutMinutes = await settings.GetAsync<int>(CoreSettings.SessionIdleMinutes, ct),
-            },
-            session = new { expiresAt, secondFactorVerifiedAt = caller.SecondFactorVerifiedAt },
-            csrfToken = caller.SessionToken is { } token ? await secondFactor.CsrfTokenAsync(tenant, token, ct) : null,
-            productVersion = ProductVersion.Current,
-        });
+            modules.Where(m => m.Name != ModuleNames.Core).Select(m => new SessionModule(m.Name, ModuleDisplayName(m.Name), licence.Modules.Contains(m.Name),
+                licence.Modules.Contains(m.Name) && permissions.Any(p => p.StartsWith(m.Name + ".", StringComparison.Ordinal)))).ToList(),
+            [],
+            new SessionLicence(licence.Status, licence.ValidTo, licence.GraceEndsOn, licence.DaysRemaining, licence.ReadOnly, []),
+            new SessionDeployment("self_hosted", deployment.PrimaryTenant, deployment.MultiTenant),
+            new SessionSettings(organisationName, await settings.GetAsync<string>(CoreSettings.TimeZone, ct),
+                await settings.GetAsync<int>(CoreSettings.DashboardsRefreshMinutes, ct), false, await settings.GetAsync<int>(CoreSettings.SessionIdleMinutes, ct)),
+            new SessionTimes(expiresAt, caller.SecondFactorVerifiedAt),
+            caller.SessionToken is { } token ? await secondFactor.CsrfTokenAsync(tenant, token, ct) : null,
+            ProductVersion.Current));
     }
 
     public static string ModuleDisplayName(string key) => key switch
@@ -177,3 +162,27 @@ public static class AuthEndpoints
             await entitlements.GetStateAsync(ct) == "expired");
     }
 }
+
+/// <summary>The <c>/session</c> payload (core.md §9.9): everything the shell needs.</summary>
+public sealed record SessionResponse(SessionUser? User, SessionTenant Tenant, IReadOnlyList<SessionRole> Roles, IReadOnlyList<string> Permissions,
+    IReadOnlyList<SessionModule> Modules, IReadOnlyList<string> Features, SessionLicence Licence, SessionDeployment Deployment, SessionSettings Settings,
+    SessionTimes Session, string? CsrfToken, string ProductVersion);
+
+public sealed record SessionUser(Guid Id, string DisplayName, string Login, string? Email, string Kind, bool BuiltIn, int RecoveryCodesLeft);
+
+public sealed record SessionTenant(Guid Id, string Name);
+
+public sealed record SessionScope(IReadOnlyList<string>? Modules);
+
+public sealed record SessionRole(Guid Id, string Name, SessionScope? Scope);
+
+public sealed record SessionModule(string Key, string Name, bool Licensed, bool Accessible);
+
+public sealed record SessionLicence(string Status, DateTimeOffset? ValidTo, DateTimeOffset? GraceEndsOn, int? DaysRemaining, bool ReadOnly,
+    IReadOnlyList<string> OverMetrics);
+
+public sealed record SessionDeployment(string Profile, bool PrimaryTenant, bool MultiTenant);
+
+public sealed record SessionSettings(string OrganisationName, string TimeZone, int DashboardRefreshMinutes, bool AiEnabled, int IdleTimeoutMinutes);
+
+public sealed record SessionTimes(DateTimeOffset? ExpiresAt, DateTimeOffset? SecondFactorVerifiedAt);

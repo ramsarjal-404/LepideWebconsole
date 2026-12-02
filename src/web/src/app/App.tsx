@@ -1,19 +1,47 @@
-import { EmptyState, LepideProvider, ThemeProvider, ToastProvider, TooltipHost } from '@lepide/ds-react';
+import { EmptyState, LepideProvider, ThemeProvider, ToastProvider, TooltipHost, type LinkProps } from '@lepide/ds-react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
-import { text } from './text';
+import { Link, RouterProvider, createBrowserRouter, createMemoryRouter, type RouteObject } from 'react-router';
+import { EnrolPage } from '../modules/core/login/EnrolPage';
+import { HelpPage } from '../modules/core/login/HelpPage';
+import { LoginPage } from '../modules/core/login/LoginPage';
+import { PasswordPage } from '../modules/core/login/PasswordPage';
+import { VerifyPage } from '../modules/core/login/VerifyPage';
+import { HomePage } from '../modules/core/home/HomePage';
+import { ConsoleShell } from './shell/ConsoleShell';
 
-/** M0 shell: providers only. The console shell, routing and session arrive at M1. */
-export function App() {
+/** The router's link for the design system's internal navigation (breadcrumbs, section navigation). */
+function RouterLink({ to, ...rest }: LinkProps) {
+  return <Link to={to} {...rest} />;
+}
+
+export const routes: RouteObject[] = [
+  { path: '/login', element: <LoginPage /> },
+  { path: '/login/verify', element: <VerifyPage /> },
+  { path: '/login/enrol', element: <EnrolPage /> },
+  { path: '/login/password', element: <PasswordPage /> },
+  { path: '/login/help', element: <HelpPage /> },
+  {
+    element: <ConsoleShell />,
+    children: [
+      { path: '/', element: <HomePage /> },
+      { path: '*', element: <EmptyState title="Page not found" message="Check the address, or go back to Home." /> },
+    ],
+  },
+];
+
+/** The application: providers once at the root (design specification §0), then the routes. `initialPath` is for tests. */
+export function App({ initialPath }: { initialPath?: string }) {
   const [queryClient] = useState(() => new QueryClient());
+  const [router] = useState(() => (initialPath ? createMemoryRouter(routes, { initialEntries: [initialPath] }) : createBrowserRouter(routes)));
   return (
     <QueryClientProvider client={queryClient}>
-      <LepideProvider>
+      <LepideProvider link={RouterLink}>
         <ThemeProvider>
           <ToastProvider>
-            <main>
-              <EmptyState title={text.emptyTitle} />
-            </main>
+            <div className="app lf">
+              <RouterProvider router={router} />
+            </div>
             <TooltipHost />
           </ToastProvider>
         </ThemeProvider>

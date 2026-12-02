@@ -31,20 +31,17 @@ foreach (var module in modules)
 }
 
 // Stack §3: the server listens on HTTPS only, on the configured port, with the installation's certificate (self-signed until replaced).
-// Under the test host (Testing) there is no socket at all, so nothing is configured there.
-if (!builder.Environment.IsEnvironment("Testing"))
+// The in-memory test host never starts Kestrel, so this runs only for a real server.
+builder.WebHost.ConfigureKestrel(options =>
 {
-    builder.WebHost.ConfigureKestrel(options =>
-    {
-        var services = options.ApplicationServices;
-        var configuration = services.GetRequiredService<Lepide.Infrastructure.Configuration.ServerConfiguration>();
-        var protector = services.GetRequiredService<Lepide.Infrastructure.Security.IMachineProtector>();
-        var host = System.Net.Dns.GetHostEntry(Environment.MachineName).HostName.ToLowerInvariant();
-        var certificate = ServerCertificate.LoadOrCreate(configuration.KeysDirectory, protector, [host, Environment.MachineName.ToLowerInvariant(), "localhost"],
-            TimeProvider.System);
-        options.ListenAnyIP(configuration.HttpsPort, listen => listen.UseHttps(certificate));
-    });
-}
+    var services = options.ApplicationServices;
+    var configuration = services.GetRequiredService<Lepide.Infrastructure.Configuration.ServerConfiguration>();
+    var protector = services.GetRequiredService<Lepide.Infrastructure.Security.IMachineProtector>();
+    var host = System.Net.Dns.GetHostEntry(Environment.MachineName).HostName.ToLowerInvariant();
+    var certificate = ServerCertificate.LoadOrCreate(configuration.KeysDirectory, protector, [host, Environment.MachineName.ToLowerInvariant(), "localhost"],
+        TimeProvider.System);
+    options.ListenAnyIP(configuration.HttpsPort, listen => listen.UseHttps(certificate));
+});
 
 var app = builder.Build();
 

@@ -1,0 +1,15 @@
+{
+  "name": "@lepide/platform-e2e",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "End-to-end tests (06-QA-STRATEGY.md): Playwright against a real server over a throwaway installation.",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.65.2",
+    "@types/node": "^22.20.7"
+  }
+}

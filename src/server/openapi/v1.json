@@ -30,7 +30,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -64,7 +71,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInNextResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -108,7 +122,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInNextResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -120,7 +141,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnrolmentResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -142,7 +170,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodesResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -186,7 +221,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodesResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -1043,6 +1085,21 @@
           }
         }
       },
+      "EnrolmentResponse": {
+        "required": [
+          "secret",
+          "otpauthUri"
+        ],
+        "type": "object",
+        "properties": {
+          "secret": {
+            "type": "string"
+          },
+          "otpauthUri": {
+            "type": "string"
+          }
+        }
+      },
       "JsonNode": { },
       "NewPasswordRequest": {
         "required": [
@@ -1138,6 +1195,20 @@
           }
         }
       },
+      "RecoveryCodesResponse": {
+        "required": [
+          "recoveryCodes"
+        ],
+        "type": "object",
+        "properties": {
+          "recoveryCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "RemoveMembersRequest": {
         "required": [
           "ids"
@@ -1211,6 +1282,348 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "SessionDeployment": {
+        "required": [
+          "profile",
+          "primaryTenant",
+          "multiTenant"
+        ],
+        "type": "object",
+        "properties": {
+          "profile": {
+            "type": "string"
+          },
+          "primaryTenant": {
+            "type": "boolean"
+          },
+          "multiTenant": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SessionLicence": {
+        "required": [
+          "status",
+          "validTo",
+          "graceEndsOn",
+          "daysRemaining",
+          "readOnly",
+          "overMetrics"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "validTo": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "graceEndsOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "daysRemaining": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "readOnly": {
+            "type": "boolean"
+          },
+          "overMetrics": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "SessionModule": {
+        "required": [
+          "key",
+          "name",
+          "licensed",
+          "accessible"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "licensed": {
+            "type": "boolean"
+          },
+          "accessible": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SessionResponse": {
+        "required": [
+          "user",
+          "tenant",
+          "roles",
+          "permissions",
+          "modules",
+          "features",
+          "licence",
+          "deployment",
+          "settings",
+          "session",
+          "csrfToken",
+          "productVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "user": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SessionUser"
+              }
+            ]
+          },
+          "tenant": {
+            "$ref": "#/components/schemas/SessionTenant"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionRole"
+            }
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "modules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionModule"
+            }
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "licence": {
+            "$ref": "#/components/schemas/SessionLicence"
+          },
+          "deployment": {
+            "$ref": "#/components/schemas/SessionDeployment"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/SessionSettings"
+          },
+          "session": {
+            "$ref": "#/components/schemas/SessionTimes"
+          },
+          "csrfToken": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "productVersion": {
+            "type": "string"
+          }
+        }
+      },
+      "SessionRole": {
+        "required": [
+          "id",
+          "name",
+          "scope"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "scope": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SessionScope"
+              }
+            ]
+          }
+        }
+      },
+      "SessionScope": {
+        "required": [
+          "modules"
+        ],
+        "type": "object",
+        "properties": {
+          "modules": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "SessionSettings": {
+        "required": [
+          "organisationName",
+          "timeZone",
+          "dashboardRefreshMinutes",
+          "aiEnabled",
+          "idleTimeoutMinutes"
+        ],
+        "type": "object",
+        "properties": {
+          "organisationName": {
+            "type": "string"
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "dashboardRefreshMinutes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "aiEnabled": {
+            "type": "boolean"
+          },
+          "idleTimeoutMinutes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "SessionTenant": {
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "SessionTimes": {
+        "required": [
+          "expiresAt",
+          "secondFactorVerifiedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "expiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "secondFactorVerifiedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "SessionUser": {
+        "required": [
+          "id",
+          "displayName",
+          "login",
+          "email",
+          "kind",
+          "builtIn",
+          "recoveryCodesLeft"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "builtIn": {
+            "type": "boolean"
+          },
+          "recoveryCodesLeft": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "SignInNextResponse": {
+        "required": [
+          "next"
+        ],
+        "type": "object",
+        "properties": {
+          "next": {
+            "type": "string"
           }
         }
       },

@@ -47,7 +47,9 @@ internal static class AdminProgram
                         arguments.Get("admin-password-file") is { } f ? File.ReadAllText(f).Trim() : null,
                         arguments.Get("url"),
                         int.Parse(arguments.Get("https-port") ?? "443", System.Globalization.CultureInfo.InvariantCulture),
-                        Path.Combine(ServerConfiguration.ProgramDataLepide, "server.json")), template, protector, permissions, TimeProvider.System, Console.Out, cts.Token);
+                        // --server-json: a test installation keeps its settings in its own folder (the server reads LEPIDE_CONFIG).
+                        arguments.Get("server-json") ?? Path.Combine(ServerConfiguration.ProgramDataLepide, "server.json")), template, protector, permissions,
+                        TimeProvider.System, Console.Out, cts.Token);
                     Console.WriteLine($"Installation {result.InstallationId} created. Primary tenant {result.TenantId}.");
                     Console.WriteLine($"Operator one-time password secret (shown once): {result.OperatorTotpSecret}");
                     if (result.AdminTemporaryPassword is not null)
