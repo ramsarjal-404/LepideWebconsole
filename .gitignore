@@ -10,3 +10,5 @@ playwright-report/
 test-results/
 *.local.json
 src/server/Lepide.Server/wwwroot/
+
+lab/out/

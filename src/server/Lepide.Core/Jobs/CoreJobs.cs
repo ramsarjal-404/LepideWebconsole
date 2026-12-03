@@ -30,6 +30,7 @@ public static class CoreJobTypes
         new("core.secrets.sweep", SecretsSweep, "*/10 * * * *", "Etc/UTC"),
         new("core.licence.check", "core.licence.check", "10 0 * * *"),
         new("core.licence.meter", "core.licence.meter", "30 1 * * *"),
+        new("core.ingestion.sweep", "core.ingestion.sweep", "* * * * *", "Etc/UTC"),
     ];
 }
 

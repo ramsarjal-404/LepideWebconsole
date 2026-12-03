@@ -39,17 +39,22 @@ builder.WebHost.ConfigureKestrel(options =>
 {
     var services = options.ApplicationServices;
     var configuration = services.GetRequiredService<Lepide.Infrastructure.Configuration.ServerConfiguration>();
-    var protector = services.GetRequiredService<Lepide.Infrastructure.Security.IMachineProtector>();
-    var host = System.Net.Dns.GetHostEntry(Environment.MachineName).HostName.ToLowerInvariant();
-    var certificate = ServerCertificate.LoadOrCreate(configuration.KeysDirectory, protector, [host, Environment.MachineName.ToLowerInvariant(), "localhost"],
-        TimeProvider.System);
-    options.ListenAnyIP(configuration.HttpsPort, listen => listen.UseHttps(certificate));
+    var certificate = services.GetRequiredService<ServerIdentity>().Certificate;
+    // Collectors present a client certificate on the same address (BD-38): asked for only when /collector/v1 code requests it, so a
+    // browser is never prompted. Any certificate is let through TLS; CollectorAuthenticationMiddleware decides whether it is known.
+    options.ListenAnyIP(configuration.HttpsPort, listen => listen.UseHttps(https =>
+    {
+        https.ServerCertificate = certificate;
+        https.ClientCertificateMode = Microsoft.AspNetCore.Server.Kestrel.Https.ClientCertificateMode.DelayCertificate;
+        https.ClientCertificateValidation = (_, _, _) => true;
+    }));
 });
 
 var app = builder.Build();
 
 app.UseExceptionHandler();
 app.UseMiddleware<TenantResolutionMiddleware>();
+app.UseMiddleware<Lepide.Infrastructure.Collection.CollectorAuthenticationMiddleware>();
 app.UseMiddleware<Lepide.Infrastructure.Security.RequestAuthenticationMiddleware>();
 app.UseDefaultFiles();
 app.UseStaticFiles();
@@ -70,6 +75,15 @@ foreach (var module in modules)
     // A product module's endpoints are refused while the tenant's licence does not include it (core.md §9.5).
     module.MapEndpoints(module.Name == Lepide.Contracts.ModuleNames.Core ? api : api.MapGroup("").WithMetadata(new ModuleEndpointAttribute(module.Name)));
 }
+
+// The collector protocol (API §4): not part of the public API description; the client certificate decides the tenant.
+var collector = app.MapGroup("/collector/v1").AddEndpointFilter<Lepide.Infrastructure.Collection.CollectorAccessFilter>().ExcludeFromDescription();
+foreach (var module in modules)
+{
+    module.MapCollectorEndpoints(collector);
+}
+
+app.Map("/collector", ApiProblem.NotFoundRoute).AllowAnonymousAccess();
 
 if (app.Services.GetRequiredService<TestingSwitches>().Enabled)
 {

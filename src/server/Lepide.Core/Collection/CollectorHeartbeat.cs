@@ -1,0 +1,69 @@
+using System.Text.Json;
+using Lepide.Infrastructure.Api;
+using Lepide.Infrastructure.Collection;
+using Lepide.Infrastructure.Data;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+
+namespace Lepide.Core.Collection;
+
+public sealed record HeartbeatUpdate(string? Status, string? Error);
+
+public sealed record HeartbeatSource(Guid DataSourceId, string? State, string? Detail, DateTimeOffset? LastEventAt, long? LagSeconds, long? Read24h,
+    long? DroppedFixed24h, long? DroppedByPolicy24h);
+
+public sealed record HeartbeatRequest(string? Version, string[]? Capabilities, long? BufferBytes, long? BufferLimitBytes, string? ConfigEtag,
+    HeartbeatUpdate? Update, bool? TamperSuspected, HeartbeatSource[]? Sources);
+
+public sealed record HeartbeatResponse(DateTimeOffset ServerTime, string? ConfigEtag, int CommandsWaiting);
+
+/// <summary>§9.3 heartbeat: every 60 seconds; the first one after enrolment makes the collector <c>online</c>.</summary>
+public static partial class CollectorProtocolEndpoints
+{
+    static partial void MapRunning(IEndpointRouteBuilder collector)
+    {
+        collector.MapPost("/heartbeat", HeartbeatAsync).RequireCollector();
+        collector.MapPost("/batches", BatchesAsync).RequireCollector().DisableAntiforgery();
+        collector.MapPost("/checkpoints", CheckpointsAsync).RequireCollector();
+        collector.MapGet("/config", ConfigAsync).RequireCollector();
+    }
+
+    private static async Task<IResult> HeartbeatAsync(HeartbeatRequest body, TenantSession session, CollectorCaller caller, TimeProvider time, CancellationToken ct)
+    {
+        var collectorId = caller.CollectorId!.Value;
+        var now = time.GetUtcNow();
+        await session.BeginAsync(ct);
+        var previous = await session.ScalarAsync<string>("select status from core.collectors where id = $1 for update", ct, collectorId);
+        if (previous is null or "revoked")
+        {
+            await session.RollbackAsync(ct);
+            return ApiProblem.Create(StatusCodes.Status401Unauthorized, "auth.collector_revoked", "Collector revoked",
+                "This collector has been revoked. It stops collecting and calling the server.");
+        }
+
+        var etag = await session.ScalarAsync<string>(
+            """
+            update core.collectors set status = 'online', last_heartbeat_at = $2, version = coalesce($3, version), capabilities = coalesce($4, capabilities),
+                buffer_bytes = $5, buffer_limit_bytes = $6, tamper_suspected = coalesce($7, tamper_suspected), updated_at = $2
+            where id = $1
+            returning config_etag
+            """, ct, collectorId, now, body.Version, body.Capabilities, body.BufferBytes, body.BufferLimitBytes, body.TamperSuspected);
+
+        foreach (var source in body.Sources ?? [])
+        {
+            // Only sources assigned to this collector are touched; the counts are shown with the source's health (§4.2.1).
+            await session.ExecuteAsync(
+                "update core.data_sources set collection_counts = $3::jsonb where id = $1 and collector_id = $2", ct, source.DataSourceId, collectorId,
+                JsonSerializer.Serialize(new { read24h = source.Read24h, droppedFixed24h = source.DroppedFixed24h, droppedByPolicy24h = source.DroppedByPolicy24h, reportedAt = now }));
+        }
+
+        if (previous != "online")
+        {
+            session.Publish("core.collector.status_changed.v1", new { collectorId, status = "online", previous }, "collector", collectorId.ToString());
+        }
+
+        await session.CommitAsync(ct);
+        return Results.Ok(new HeartbeatResponse(now, etag, 0));
+    }
+}

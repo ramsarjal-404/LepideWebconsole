@@ -30,6 +30,16 @@ public static class CorePermissions
     public const string BackupsCreate = "core.backups.create";
     public const string BackupsManage = "core.backups.manage";
     public const string BackupsRestore = "core.backups.restore";
+    public const string CollectionManage = "core.collection.manage";
+    public const string DataSourcesView = "core.data_sources.view";
+    public const string DataSourcesManage = "core.data_sources.manage";
+    public const string CollectorsView = "core.collectors.view";
+    public const string CollectorsManage = "core.collectors.manage";
+    public const string NotificationsView = "core.notifications.view";
+    public const string NotificationsManage = "core.notifications.manage";
+    public const string IdentitiesView = "core.identities.view";
+    public const string ResourcesView = "core.resources.view";
+    public const string GraphQuery = "core.graph.query";
 
     private static PermissionDefinition P(string key, string description, bool highImpact, string[] roles, bool apiKeyForbidden = false)
         => new(key, ModuleNames.Core, description, highImpact, roles, apiKeyForbidden);
@@ -59,5 +69,15 @@ public static class CorePermissions
         P(BackupsCreate, "Start a backup", false, [PlatformAdmin]),
         P(BackupsManage, "Change the backup folder, schedule and passphrase; delete a backup file", true, [PlatformAdmin]),
         P(BackupsRestore, "Upload a backup file and restore", true, [PlatformAdmin], apiKeyForbidden: true),
+        P(CollectionManage, "Read a quarantined record's raw text; reprocess quarantined records and stuck batches", false, [PlatformAdmin]),
+        P(DataSourcesView, "See data sources, domains, domain controllers, their health and scan history", false, [PlatformAdmin, ProductAdmin, Auditor]),
+        P(DataSourcesManage, "Add, change, test, start, stop, scan and remove data sources; change domain controllers", false, [PlatformAdmin]),
+        P(CollectorsView, "See collectors, their status and the connection details", false, [PlatformAdmin, ProductAdmin, Auditor]),
+        P(CollectorsManage, "Create enrolment tokens, download the installer, ask a collector to update, revoke a collector, change collector settings", true, [PlatformAdmin]),
+        P(NotificationsView, "See notification settings, channels, rules and the sent log", false, [PlatformAdmin, ProductAdmin, Auditor]),
+        P(NotificationsManage, "Change email delivery and component rules; send a test", false, [PlatformAdmin]),
+        P(IdentitiesView, "Search and read identities", false, [PlatformAdmin, ProductAdmin, Analyst, Auditor]),
+        P(ResourcesView, "Search and read resources", false, [PlatformAdmin, ProductAdmin, Analyst, Auditor]),
+        P(GraphQuery, "Call the graph endpoints", false, [PlatformAdmin, ProductAdmin, Analyst, Auditor]),
     ];
 }

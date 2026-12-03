@@ -1567,6 +1567,187 @@ export interface paths {
         };
         trace?: never;
     };
+    "/api/v1/collectors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CollectorList"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/collectors/connection-info": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ConnectionInfo"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/collectors/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CollectorItem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/collectors/enrolment-tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CreateEnrolmentTokenRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EnrolmentTokenCreated"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/collectors/enrolment-tokens/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1689,6 +1870,52 @@ export interface components {
             code: null | string;
             recoveryCode: null | string;
         };
+        CollectorItem: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            machine: null | string;
+            version: null | string;
+            latestVersion: string;
+            status: string;
+            isCentral: boolean;
+            /** Format: date-time */
+            lastHeartbeatAt: null | string;
+            capabilities: string[];
+            osVersion: null | string;
+            /** Format: int64 */
+            bufferBytes: null | number;
+            /** Format: int64 */
+            bufferLimitBytes: null | number;
+            updateStatus: string;
+            updateError: null | string;
+            sources: components["schemas"]["CollectorSource"][];
+            /** Format: int32 */
+            rowVersion: number;
+        };
+        CollectorList: {
+            items: components["schemas"]["CollectorItem"][];
+            nextCursor: null | string;
+            /** Format: int32 */
+            total: number;
+        };
+        CollectorSource: {
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            name: string;
+        };
+        ConnectionInfo: {
+            serverAddress: null | string;
+            host: null | string;
+            /** Format: int32 */
+            port: null | number;
+            direction: string;
+            security: string;
+            serverCertificateThumbprint: string;
+            /** Format: date-time */
+            serverCertificateNotAfter: string;
+        };
         CreateApiKeyRequest: {
             name: null | string;
             /** Format: uuid */
@@ -1696,9 +1923,26 @@ export interface components {
             /** Format: int32 */
             expiresInDays: null | number;
         };
+        CreateEnrolmentTokenRequest: {
+            name: null | string;
+            /** Format: uuid */
+            dataSourceId: null | string;
+        };
         EnrolmentResponse: {
             secret: string;
             otpauthUri: string;
+        };
+        EnrolmentTokenCreated: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            collectorId: string;
+            token: string;
+            /** Format: date-time */
+            expiresAt: string;
+            installerUrl: string;
+            installerFileName: string;
+            installCommand: string;
         };
         IdDisplayName: {
             /** Format: uuid */

@@ -18,6 +18,13 @@ public sealed class CoreModule : IModule
 
     public void AddServices(IServiceCollection services, IConfiguration configuration)
     {
+        services.AddScoped<Lepide.Contracts.Collection.IDataSourceDirectory, Collection.DataSourceDirectory>();
+        services.AddScoped<Collection.Ingestion.SourceHealth>();
+        services.AddScoped<Collection.Ingestion.IdentityResolver>();
+        services.AddScoped<Collection.Ingestion.ScanRuns>();
+        services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Collection.Ingestion.NormaliseEventsJob>();
+        services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Collection.Ingestion.NormaliseStateJob>();
+        services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Collection.Ingestion.IngestionSweepJob>();
         services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Jobs.AuditLogVerifyJob>();
         services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Jobs.AuditLogAnchorJob>();
         services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Jobs.AuditLogPruneJob>();
@@ -55,5 +62,8 @@ public sealed class CoreModule : IModule
         Licensing.LicenceEndpoints.Map(api);
         Lepide.Core.Audit.AuditLogEndpoints.Map(api);
         Lepide.Core.Settings.InstallationSettingsEndpoints.Map(api);
+        Collection.CollectorsEndpoints.Map(api);
     }
+
+    public void MapCollectorEndpoints(IEndpointRouteBuilder collector) => Collection.CollectorProtocolEndpoints.Map(collector);
 }

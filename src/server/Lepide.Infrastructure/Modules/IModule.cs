@@ -31,4 +31,9 @@ public interface IModule
 
     /// <summary>Maps the module's endpoints under <c>/api/v1</c>.</summary>
     void MapEndpoints(IEndpointRouteBuilder api);
+
+    /// <summary>Maps the module's calls of the collector protocol under <c>/collector/v1</c> (API §4); most modules have none.</summary>
+    void MapCollectorEndpoints(IEndpointRouteBuilder collector)
+    {
+    }
 }

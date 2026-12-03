@@ -24,6 +24,13 @@ public static class CoreSettings
     public const string SkipEmptySubscriptions = "core.reporting.skip_empty_subscriptions";
     public const string StorageWarnFreeGb = "core.storage.warn_free_gb";
     public const string ApplicationUrl = "core.application_url";
+    public const string HeartbeatSeconds = "core.collection.heartbeat_seconds";
+    public const string AdReconcileCron = "core.collection.active_directory.reconcile_cron";
+    public const string LogonIncludeComputerAccounts = "core.collection.logon.include_computer_accounts";
+    public const string MaxStagedBatches = "core.ingestion.max_staged_batches";
+    public const string GraphEdgeHistoryMonths = "core.graph.edge_history_months";
+    public const string NotificationsRepeatHours = "core.notifications.repeat_hours";
+    public const string NotificationsDigestTime = "core.notifications.digest_time";
     public const string IpAllowList = "core.security.ip_allow_list";
     public const string SessionIdleMinutes = "core.security.session_idle_minutes";
     public const string SessionAbsoluteHours = "core.security.session_absolute_hours";
@@ -94,6 +101,13 @@ public static class CoreSettings
         new(ExportFilesDays, () => N(7), WholeNumber(1, 30), CorePermissions.SettingsManage),
         new(ExpiredSessionsDays, () => N(30), WholeNumber(1, 90), CorePermissions.SettingsManage),
         new(SubscriptionZip, () => N(false), Boolean, CorePermissions.SettingsManage),
+        new(HeartbeatSeconds, () => N(60), WholeNumber(30, 300), CorePermissions.CollectorsManage),
+        new(AdReconcileCron, () => N("0 3 * * 0"), n => Text(n, 9, 100), CorePermissions.DataSourcesManage),
+        new(LogonIncludeComputerAccounts, () => N(false), Boolean, CorePermissions.DataSourcesManage),
+        new(MaxStagedBatches, () => N(2_000), WholeNumber(100, 100_000), CorePermissions.DataSourcesManage),
+        new(GraphEdgeHistoryMonths, () => N(12), WholeNumber(1, 84), CorePermissions.SettingsManage),
+        new(NotificationsRepeatHours, () => N(24), WholeNumber(1, 168), CorePermissions.NotificationsManage),
+        new(NotificationsDigestTime, () => N("08:00"), n => Text(n, 5, 5), CorePermissions.NotificationsManage),
         new(SkipEmptySubscriptions, () => N(true), Boolean, CorePermissions.SettingsManage),
         new(StorageWarnFreeGb, () => N(20), n => n is null ? null : WholeNumber(1, 10_000)(n), CorePermissions.SettingsManage, DeploymentProfile.SelfHosted),
         new(ApplicationUrl, () => null, n => n is JsonValue v && v.TryGetValue<string>(out var s) && Lepide.Infrastructure.Api.ApplicationUrl.Normalise(s) is not null

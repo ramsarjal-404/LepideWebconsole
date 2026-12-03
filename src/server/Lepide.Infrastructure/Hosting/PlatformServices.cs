@@ -40,6 +40,9 @@ public static class PlatformServices
         services.TryAddScoped<Caller>();
         services.TryAddSingleton<TestingSwitches>();
         services.TryAddScoped<Data.TenantSession>();
+        services.TryAddScoped<Collection.CollectorCaller>();
+        services.TryAddSingleton<Collection.CollectorCertificateAuthority>();
+        services.TryAddSingleton<ServerIdentity>();
         services.TryAddScoped<Data.IdempotencyStore>();
         services.TryAddScoped<IJobScheduler, Jobs.JobScheduler>();
         services.TryAddSingleton<Jobs.JobEngine>();

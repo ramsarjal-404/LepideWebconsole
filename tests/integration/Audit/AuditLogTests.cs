@@ -176,6 +176,12 @@ public sealed class AuditLogTests(ServerFixture server) : IClassFixture<ServerFi
             new { name = roleJson.GetProperty("name").GetString(), description = "Changed", permissionKeys = new[] { "core.users.view" }, version = 1 }));
         await Expect("DELETE /api/v1/roles/{id}", () => admin.DeleteAsync($"/api/v1/roles/{roleId}"));
 
+        // Collector enrolment tokens (M2).
+        HttpResponseMessage? token = null;
+        await Expect("POST /api/v1/collectors/enrolment-tokens", async () => token = await admin.PostAsync("/api/v1/collectors/enrolment-tokens", new { name = "Audit test collector" }));
+        var tokenId = JsonDocument.Parse(await token!.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetGuid();
+        await Expect("DELETE /api/v1/collectors/enrolment-tokens/{id}", () => admin.DeleteAsync($"/api/v1/collectors/enrolment-tokens/{tokenId}"));
+
         // API keys.
         HttpResponseMessage? key = null;
         await Expect("POST /api/v1/api-keys", async () => key = await admin.PostAsync("/api/v1/api-keys",

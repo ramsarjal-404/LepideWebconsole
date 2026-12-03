@@ -28,7 +28,11 @@ public class ServerFixture : IAsyncLifetime
     /// <summary>Temporary password of tenant B's built-in administrator.</summary>
     public string AdminPasswordB { get; private set; } = null!;
 
-    public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 11, 25, 9, 0, 0, TimeSpan.Zero));
+    /// <summary>
+    /// The server's clock, starting at the real time to the minute: the database's own clock (now(), used by the audit-event partition
+    /// functions and retention) then agrees with the server's within the time a test advances it (D-M2-03).
+    /// </summary>
+    public FakeTimeProvider Time { get; } = new(new DateTimeOffset(DateTime.UtcNow.Ticks / TimeSpan.TicksPerMinute * TimeSpan.TicksPerMinute, TimeSpan.Zero));
 
     public WebApplicationFactory<Program> Factory { get; private set; } = null!;
 

@@ -293,7 +293,8 @@ public sealed class JobLoopTests(JobLoopServerFixture server) : IClassFixture<Jo
         }
 
         Assert.All(markers, m => Assert.Equal(1, TestJobs.Runs.GetValueOrDefault(m)));
-        Assert.Equal(8L, await TestUsers.Scalar<long>(server, server.TenantA, "select count(*) from core.job_schedules where key like 'core.%'"));
-        Assert.Equal(7L, await TestUsers.Scalar<long>(server, server.TenantB, "select count(*) from core.job_schedules where key like 'core.%'"));
+        // Eight of M1 plus core.ingestion.sweep (M2); tenant B lacks the primary-only anchor.
+        Assert.Equal(9L, await TestUsers.Scalar<long>(server, server.TenantA, "select count(*) from core.job_schedules where key like 'core.%'"));
+        Assert.Equal(8L, await TestUsers.Scalar<long>(server, server.TenantB, "select count(*) from core.job_schedules where key like 'core.%'"));
     }
 }

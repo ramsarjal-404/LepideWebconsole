@@ -56,7 +56,8 @@ public sealed class RequestAuthenticationMiddleware(RequestDelegate next)
 {
     public async Task InvokeAsync(HttpContext context, TenantContext tenant)
     {
-        if (!tenant.IsSet)
+        // Collector calls carry a client certificate, never a cookie or key: CollectorAuthenticationMiddleware handles them.
+        if (!tenant.IsSet || context.Request.Path.StartsWithSegments("/collector"))
         {
             await next(context);
             return;
@@ -165,6 +166,9 @@ public sealed class AccessEnforcementFilter : IEndpointFilter
         {
             case AccessKind.Anonymous:
                 break;
+            case AccessKind.Collector:
+                // Collector endpoints are served only under /collector/v1, where the certificate decides; never through the API group.
+                return ApiProblem.Create(StatusCodes.Status500InternalServerError, "server.access_undeclared", "Server error", "Something went wrong.");
             case AccessKind.PreSignIn:
                 if (caller.Kind != CallerKind.PreSignIn)
                 {

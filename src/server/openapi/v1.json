@@ -1085,6 +1085,126 @@
           }
         }
       }
+    },
+    "/api/v1/collectors": {
+      "get": {
+        "tags": [
+          "Collectors"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectorList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/collectors/connection-info": {
+      "get": {
+        "tags": [
+          "Collectors"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/collectors/{id}": {
+      "get": {
+        "tags": [
+          "Collectors"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectorItem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/collectors/enrolment-tokens": {
+      "post": {
+        "tags": [
+          "Collectors"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEnrolmentTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnrolmentTokenCreated"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/collectors/enrolment-tokens/{id}": {
+      "delete": {
+        "tags": [
+          "Collectors"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1641,6 +1761,201 @@
           }
         }
       },
+      "CollectorItem": {
+        "required": [
+          "id",
+          "name",
+          "machine",
+          "version",
+          "latestVersion",
+          "status",
+          "isCentral",
+          "lastHeartbeatAt",
+          "capabilities",
+          "osVersion",
+          "bufferBytes",
+          "bufferLimitBytes",
+          "updateStatus",
+          "updateError",
+          "sources",
+          "rowVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "machine": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "latestVersion": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "isCentral": {
+            "type": "boolean"
+          },
+          "lastHeartbeatAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "osVersion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "bufferBytes": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "bufferLimitBytes": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "updateStatus": {
+            "type": "string"
+          },
+          "updateError": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CollectorSource"
+            }
+          },
+          "rowVersion": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "CollectorList": {
+        "required": [
+          "items",
+          "nextCursor",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CollectorItem"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "CollectorSource": {
+        "required": [
+          "id",
+          "kind",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "ConnectionInfo": {
+        "required": [
+          "serverAddress",
+          "host",
+          "port",
+          "direction",
+          "security",
+          "serverCertificateThumbprint",
+          "serverCertificateNotAfter"
+        ],
+        "type": "object",
+        "properties": {
+          "serverAddress": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "host": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "port": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "direction": {
+            "type": "string"
+          },
+          "security": {
+            "type": "string"
+          },
+          "serverCertificateThumbprint": {
+            "type": "string"
+          },
+          "serverCertificateNotAfter": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "CreateApiKeyRequest": {
         "required": [
           "name",
@@ -1671,6 +1986,28 @@
           }
         }
       },
+      "CreateEnrolmentTokenRequest": {
+        "required": [
+          "name",
+          "dataSourceId"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dataSourceId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
       "EnrolmentResponse": {
         "required": [
           "secret",
@@ -1682,6 +2019,44 @@
             "type": "string"
           },
           "otpauthUri": {
+            "type": "string"
+          }
+        }
+      },
+      "EnrolmentTokenCreated": {
+        "required": [
+          "id",
+          "collectorId",
+          "token",
+          "expiresAt",
+          "installerUrl",
+          "installerFileName",
+          "installCommand"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "collectorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "token": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "installerUrl": {
+            "type": "string"
+          },
+          "installerFileName": {
+            "type": "string"
+          },
+          "installCommand": {
             "type": "string"
           }
         }
@@ -2848,6 +3223,9 @@
     },
     {
       "name": "Installation"
+    },
+    {
+      "name": "Collectors"
     }
   ]
 }

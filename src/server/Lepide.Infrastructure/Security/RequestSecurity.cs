@@ -57,6 +57,27 @@ public sealed class TestingSwitches(IWebHostEnvironment environment, IConfigurat
 
         return context.Connection.RemoteIpAddress ?? IPAddress.Loopback;
     }
+
+    /// <summary>
+    /// The client certificate of a collector call: the one presented on the TLS connection, or in the Testing build the DER certificate in
+    /// <c>X-Test-Client-Certificate</c> (base64), because the in-memory test host has no TLS.
+    /// </summary>
+    public async Task<System.Security.Cryptography.X509Certificates.X509Certificate2?> ClientCertificateAsync(HttpContext context)
+    {
+        if (Enabled && context.Request.Headers.TryGetValue("X-Test-Client-Certificate", out var header))
+        {
+            try
+            {
+                return System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadCertificate(Convert.FromBase64String(header.ToString()));
+            }
+            catch (Exception e) when (e is FormatException or System.Security.Cryptography.CryptographicException)
+            {
+                return null;
+            }
+        }
+
+        return context.Connection.ClientCertificate ?? await context.Connection.GetClientCertificateAsync(context.RequestAborted);
+    }
 }
 
 /// <summary>
