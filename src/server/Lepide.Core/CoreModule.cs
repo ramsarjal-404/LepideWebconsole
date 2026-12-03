@@ -40,6 +40,8 @@ public sealed class CoreModule : IModule
         services.AddScoped<Auth.SignInFlow>();
         services.AddSingleton<Lepide.Core.Settings.ApplicationUrlReconciler>();
         services.AddHostedService(sp => sp.GetRequiredService<Lepide.Core.Settings.ApplicationUrlReconciler>());
+        services.AddSingleton<Lepide.Core.Settings.InstallationSettingsReconciler>();
+        services.AddHostedService(sp => sp.GetRequiredService<Lepide.Core.Settings.InstallationSettingsReconciler>());
     }
 
     public void MapEndpoints(IEndpointRouteBuilder api)

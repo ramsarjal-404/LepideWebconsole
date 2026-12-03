@@ -1,6 +1,6 @@
-import { Avatar, Button, Chip, Dropdown, EmptyState, Icon, MARK_URL, Menu, ModuleIcon, PageLoader, useTheme, type ModuleIconName } from '@lepide/ds-react';
+import { Avatar, Banner, Button, Chip, Dropdown, EmptyState, Icon, MARK_URL, Menu, ModuleIcon, PageLoader, fmtDate, useTheme, type ModuleIconName } from '@lepide/ds-react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router';
 import { api, onUnauthorized, setCsrfToken } from '../../shared/api/client';
 import { signInAddress } from '../../shared/session/landing';
@@ -11,6 +11,8 @@ function takeOrPlain(here: string, wasSignedIn: boolean): string {
   return wasSignedIn ? '/login' : signInAddress(here);
 }
 import { visibleSettings } from '../../shared/settings-layout/SettingsLayout';
+import { toTenantDate } from '../../shared/time/tenantTime';
+import { ChangePasswordDialog, RecoveryCodesDialog } from './AccountDialogs';
 import { SessionContext } from './sessionContext';
 
 /** Security modules in the sidebar's order (core.md §9.9), each shown when licensed and accessible. */
@@ -40,6 +42,7 @@ function AccountMenu({ session }: { session: Session }) {
   const queryClient = useQueryClient();
   const { theme, setTheme } = useTheme();
   const name = session.user?.displayName ?? '';
+  const [dialog, setDialog] = useState<'password' | 'codes' | null>(null);
 
   async function signOut() {
     await api.POST('/api/v1/auth/sign-out');
@@ -50,50 +53,104 @@ function AccountMenu({ session }: { session: Session }) {
   }
 
   return (
-    <Menu
-      align="up"
-      label="Account"
-      width={280}
-      trigger={(p) => (
-        // No aria-label: the name is the visible text, so it always matches it (WCAG 2.5.3 label in name).
-        <button type="button" className="lf-dock__item lf-dock__account" {...p}>
-          <span className="lf-dock__avatar" aria-hidden="true">
-            <Avatar name={name} size={26} />
-          </span>
-          <span className="lf-dock__label">{name}</span>
-        </button>
-      )}
-    >
-      {(close) => (
-        <div className="stack">
-          <div>
-            <strong>{name}</strong>
-            <p className="lf-muted">{session.user?.login}</p>
-            {session.roles[0] && <Chip tone="brand">{session.roles[0].name}</Chip>}
+    <>
+      <Menu
+        align="up"
+        label="Account"
+        width={280}
+        trigger={(p) => (
+          // No aria-label: the name is the visible text, so it always matches it (WCAG 2.5.3 label in name).
+          <button type="button" className="lf-dock__item lf-dock__account" {...p}>
+            <span className="lf-dock__avatar" aria-hidden="true">
+              <Avatar name={name} size={26} />
+            </span>
+            <span className="lf-dock__label">{name}</span>
+          </button>
+        )}
+      >
+        {(close) => (
+          <div className="stack">
+            <div>
+              <strong>{name}</strong>
+              <p className="lf-muted">{session.user?.login}</p>
+              {session.roles[0] && <Chip tone="brand">{session.roles[0].name}</Chip>}
+            </div>
+            <Dropdown
+              ariaLabel="Theme"
+              size="sm"
+              value={theme}
+              onChange={(t) => setTheme(t as typeof theme)}
+              options={[
+                { value: 'light', label: 'Light' },
+                { value: 'dark', label: 'Dark' },
+                { value: 'hc', label: 'High contrast' },
+              ]}
+            />
+            {session.user?.kind === 'local' && (
+              <Button
+                icon="lock"
+                onClick={() => {
+                  close();
+                  setDialog('password');
+                }}
+              >
+                Change password
+              </Button>
+            )}
+            <Button
+              icon="key"
+              onClick={() => {
+                close();
+                setDialog('codes');
+              }}
+            >
+              Recovery codes
+            </Button>
+            <Button
+              icon="logout"
+              onClick={() => {
+                close();
+                void signOut();
+              }}
+            >
+              Sign out
+            </Button>
           </div>
-          <Dropdown
-            ariaLabel="Theme"
-            size="sm"
-            value={theme}
-            onChange={(t) => setTheme(t as typeof theme)}
-            options={[
-              { value: 'light', label: 'Light' },
-              { value: 'dark', label: 'Dark' },
-              { value: 'hc', label: 'High contrast' },
-            ]}
-          />
-          <Button
-            icon="logout"
-            onClick={() => {
-              close();
-              void signOut();
-            }}
-          >
-            Sign out
-          </Button>
-        </div>
-      )}
-    </Menu>
+        )}
+      </Menu>
+      {dialog === 'password' && <ChangePasswordDialog onClose={() => setDialog(null)} />}
+      {dialog === 'codes' && <RecoveryCodesDialog login={session.user?.login ?? ''} onClose={() => setDialog(null)} />}
+    </>
+  );
+}
+
+/** The licence banners of core.md §9.5, above the page content: expiring and over-limit for holders of core.licence.view; grace and expired for everyone. */
+export function LicenceBanners({ session }: { session: Session }) {
+  const licence = session.licence;
+  const zone = session.settings.timeZone;
+  const day = (instant: string | null) => (instant ? fmtDate(toTenantDate(instant, zone)) : '');
+  const canView = session.permissions.includes('core.licence.view');
+  const banners: { tone: 'warning' | 'error'; text: string }[] = [];
+  if (licence.readOnly || licence.status === 'expired') {
+    banners.push({ tone: 'error', text: 'Your licence has expired. The console is read-only until a licence is activated.' });
+  } else if (licence.status === 'grace') {
+    banners.push({ tone: 'error', text: `Your licence expired on ${day(licence.validTo)}. The console becomes read-only on ${day(licence.graceEndsOn)}.` });
+  } else if (licence.status === 'expiring' && canView) {
+    banners.push({ tone: 'warning', text: `Your licence expires on ${day(licence.validTo)}.` });
+  }
+
+  if (licence.overMetrics.length > 0 && canView) {
+    banners.push({ tone: 'warning', text: `You are using more than your licence covers: ${licence.overMetrics.join(', ')}.` });
+  }
+
+  return (
+    <>
+      {banners.map((b) => (
+        <Banner key={b.text} tone={b.tone}>
+          {b.text}
+        </Banner>
+      ))}
+    </>
   );
 }
 
@@ -188,6 +245,7 @@ export function ConsoleShell() {
             <div className="topbar__right" />
           </header>
           <main className="main">
+            <LicenceBanners session={current} />
             <Outlet />
           </main>
         </div>

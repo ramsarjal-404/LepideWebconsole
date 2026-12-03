@@ -1,7 +1,10 @@
 using System.Net;
 using System.Text.Json;
+using Lepide.Core.Settings;
+using Lepide.Infrastructure.Tenancy;
 using Lepide.Tests.Integration.Access;
 using Lepide.Tests.Integration.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Lepide.Tests.Integration.Settings;
 
@@ -75,6 +78,34 @@ public sealed class InstallationSettingsTests(ServerFixture server) : IClassFixt
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal("forbidden.installation_scope", await AuthClient.CodeOf(response));
+    }
+
+    [Fact]
+    public async Task TC_CORE_34_a_change_cut_off_between_its_two_commits_is_recorded_as_failed_once()
+    {
+        const string key = "installation.logging.retention_days";
+        var admin = await SignedInAsync();
+        var list = await admin.JsonAsync(HttpMethod.Get, "/api/v1/installation/settings");
+        await admin.JsonAsync(HttpMethod.Patch, "/api/v1/installation/settings",
+            new { items = new[] { new { key, value = (object)21, version = Item(list, key).GetProperty("version").GetInt32() } } });
+
+        // As if the server stopped after the tenant commit (the audit entry, carrying the new version) and before the control-plane row changed.
+        var controlPlane = server.Factory.Services.GetRequiredService<ControlPlane>();
+        await using (var control = await controlPlane.OpenAsync(CancellationToken.None))
+        {
+            await TestUsers.Exec(control, "update installation_settings set version = version - 1 where key = $1", key);
+        }
+
+        const string failures = "select count(*) from core.audit_log where action = 'core.installation_setting.update_failed' and details -> 'keys' ? $1";
+        var before = await TestUsers.Scalar<long>(server, server.TenantA, failures, key);
+        var reconciler = server.Factory.Services.GetRequiredService<InstallationSettingsReconciler>();
+
+        await reconciler.RunAsync(CancellationToken.None);
+        Assert.Equal(before + 1, await TestUsers.Scalar<long>(server, server.TenantA, failures, key));
+
+        // Run again (the next start-up): the same gap is not recorded twice.
+        await reconciler.RunAsync(CancellationToken.None);
+        Assert.Equal(before + 1, await TestUsers.Scalar<long>(server, server.TenantA, failures, key));
     }
 
     [Fact]
