@@ -102,6 +102,9 @@ public sealed class ControlPlane(ServerConfiguration configuration) : IAsyncDisp
 public sealed class TenantRegistry(ControlPlane controlPlane, TimeProvider time)
 {
     private static readonly TimeSpan CacheLife = TimeSpan.FromSeconds(30);
+
+    /// <summary>The most host names the lookup cache keeps.</summary>
+    public const int MaxCachedHosts = 1_000;
     private readonly ConcurrentDictionary<string, (Guid? TenantId, DateTimeOffset At)> _hosts = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _refresh = new(1, 1);
     private (IReadOnlyList<TenantInfo> Tenants, DateTimeOffset At) _tenants = ([], DateTimeOffset.MinValue);
@@ -128,6 +131,29 @@ public sealed class TenantRegistry(ControlPlane controlPlane, TimeProvider time)
         {
             _refresh.Release();
         }
+    }
+
+    /// <summary>
+    /// Keeps a lookup. Known hosts are few (one row each in tenant_hosts) and always kept; names that match no tenant are kept only while the
+    /// cache is under <see cref="MaxCachedHosts"/>, so a stream of made-up Host headers cannot grow it (M1-R5).
+    /// </summary>
+    private void Remember(string host, (Guid? TenantId, DateTimeOffset At) entry, DateTimeOffset now)
+    {
+        if (entry.TenantId is null && _hosts.Count >= MaxCachedHosts)
+        {
+            foreach (var stale in _hosts.Where(h => now - h.Value.At >= CacheLife).Select(h => h.Key).ToList())
+            {
+                _hosts.TryRemove(stale, out _);
+            }
+
+            if (_hosts.Count >= MaxCachedHosts)
+            {
+                _hosts.TryRemove(host, out _);
+                return;
+            }
+        }
+
+        _hosts[host] = entry;
     }
 
     /// <summary>Drops cached state, so a change made by Lepide.Admin or a test is seen at once.</summary>
@@ -157,7 +183,7 @@ public sealed class TenantRegistry(ControlPlane controlPlane, TimeProvider time)
         if (!_hosts.TryGetValue(host, out var cached) || now - cached.At >= CacheLife)
         {
             cached = (await controlPlane.GetTenantIdByHostAsync(host, ct), now);
-            _hosts[host] = cached;
+            Remember(host, cached, now);
         }
 
         return cached.TenantId is { } id ? tenants.FirstOrDefault(t => t.Id == id) : null;

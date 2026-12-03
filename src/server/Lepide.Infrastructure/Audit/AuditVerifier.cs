@@ -43,22 +43,21 @@ public sealed class AuditVerifier(AuditChain chain, ControlPlane controlPlane, I
     {
         var checkedAt = time.GetUtcNow();
         AuditVerification result;
-        await using (var tx = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct))
-        {
-            result = await VerifyInSnapshot(tenant, connection, tx, checkedAt, ct);
-            await tx.CommitAsync(ct);
-        }
+        await using var tx = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        result = await VerifyInSnapshot(tenant, connection, tx, checkedAt, ct);
 
+        // Written in the same snapshot, so the checkpoint names the head this run walked to, never one appended after it (§9.4, M1-R3).
         await using var insert = new NpgsqlCommand("""
             insert into core.audit_log_checkpoints (id, kind, seq, hash, result, first_bad_seq, reason, created_at)
             select $1, 'verification', h.last_seq, h.last_hash, $2, $3, $4, $5 from core.audit_log_head h
-            """, connection);
+            """, connection, tx);
         insert.Parameters.AddWithValue(Guid.CreateVersion7());
         insert.Parameters.AddWithValue(result.Result);
         insert.Parameters.AddWithValue((object?)result.FirstBadSeq ?? DBNull.Value);
         insert.Parameters.AddWithValue((object?)result.Reason ?? DBNull.Value);
         insert.Parameters.AddWithValue(checkedAt);
         await insert.ExecuteNonQueryAsync(ct);
+        await tx.CommitAsync(ct);
         return result;
     }
 

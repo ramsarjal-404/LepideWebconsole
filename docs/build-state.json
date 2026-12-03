@@ -27,7 +27,8 @@
         "web, part 2b: Settings â€º Role management with three tabs. Members: server-paged list with sort, type and role filters, multi-select, a row menu whose disabled items give their reason, Add local user with an Idempotency-Key and the one-time temporary password, Change role, Reset password, Reset two-factor authentication, Unlock, Disable/Enable, and Remove (single and bulk). Roles: a configuration list with Add/Edit/View role and the per-module permission picker, where permissions the caller doesn't hold can't be ticked. API keys: create (key shown once), rotate and revoke. Server responses are typed records with .Produces<T>. Unit tests TC-SETTINGS-ROLE-MANAGEMENT-02/04/07/12/13/21; end-to-end tests TC-01/04/06/08/09/11/26 with axe checks",
         "web, part 2c: account menu Change password (local users; POST /auth/password, other sessions end) and Recovery codes (current code, then ten new codes shown once with copy and download); licence banners (expiring and over-limit for core.licence.view, grace and expired for everyone); installation-settings start-up reconciler (TC-CORE-34 second half); end-to-end TC-LOGIN-06, TC-LOGIN-09 (clock hook), TC-HOME-09, TC-HOME-10 and the account dialogs",
         "GT-10 tenant isolation: architecture check that server state outliving a request is keyed by tenant or listed with its reason (SharedStateTests); integration checks that tenant A's session cookie and API key get 401 on tenant B's host on every non-anonymous endpoint, and that as A's Platform administrator every endpoint, called also with B's user, role, key and assignment IDs, shows none of B's markers in bodies, headers or log lines, answers B's IDs exactly as an ID that exists nowhere, and leaves B's objects unchanged (IsolationTests)",
-        "M1 exit: 05-m1-exit.spec.ts (a new Auditor is added in Role management, replaces the temporary password, enrols an authenticator, signs out and signs in with the second factor; sees Role management read-only with no actions while the administrator has them, and the server refuses the change with forbidden.permission; the audit-log verify job succeeds, integrity is ok, the Logs page shows no warning and holds the new user's entry). Stack §7 rule for tenant-bound connections now checked (TenantConnectionTests)"
+        "M1 exit: 05-m1-exit.spec.ts (a new Auditor is added in Role management, replaces the temporary password, enrols an authenticator, signs out and signs in with the second factor; sees Role management read-only with no actions while the administrator has them, and the server refuses the change with forbidden.permission; the audit-log verify job succeeds, integrity is ok, the Logs page shows no warning and holds the new user's entry). Stack §7 rule for tenant-bound connections now checked (TenantConnectionTests)",
+        "independent review (separate agent, read-only, no knowledge of how the code was written): one severity 1, one severity 2, two severity 3, three severity 4; M1-R1 to R5 fixed with tests, R6 to R8 open with a milestone; tenant isolation, authorisation, SQL, cookies and CSRF, and the web app: no findings"
       ],
       "slicesPlanned": [
         "access, carried: POST /role-assignments for directory users and groups and GET /directory-search (need core.identities, M2); TC-CORE-12 and 15(c) for groups (M2); approver cooling-off facts approver_since and core.user.approver_changed.v1 (need the action framework's approving permissions, M8; created_at, created_by and last_admin_reset_at are already recorded); core.actions.new_approver_wait_hours: a lowered value applies only after the old wait has passed, and lowering publishes core.user.approver_changed.v1 (M8, with its only reader, the action framework)",
@@ -132,6 +133,27 @@
       "summary": "Design system: Menu draws its .pop inside the trigger's parent, so inside a DataTable (.tbl-wrap overflow:auto) it is clipped. The app uses RowMenu (FloatingPop) until Menu can float; a change request to the design system is needed",
       "fixBy": "design system",
       "owner": "design system team"
+    },
+    {
+      "id": "M1-R6",
+      "severity": 4,
+      "summary": "POST /application-url/check resolves the host once for its link-local check and HttpClient resolves again, so a rebinding DNS name could reach 169.254.169.254; needs core.settings.manage and answers only true or false",
+      "fixBy": "M2 (with IOutboundDestinationGuard, TC-CORE-51: connect to the address that was checked)",
+      "owner": "build"
+    },
+    {
+      "id": "M1-R7",
+      "severity": 3,
+      "summary": "The per-session and per-API-key limit of 600 requests a minute (API §1.5) is not built",
+      "fixBy": "M2",
+      "owner": "build"
+    },
+    {
+      "id": "M1-R8",
+      "severity": 4,
+      "summary": "A job whose lease expires is taken again even when it has used all its attempts",
+      "fixBy": "M2",
+      "owner": "build"
     }
   ],
   "assumptionsVerified": [],
@@ -256,6 +278,41 @@
       "summary": "Static mutable HashSet for the breached-password list (GT-10 check 3)",
       "fixedIn": "M1 GT-10",
       "evidence": "SharedStateTests failed first: 'Not made through TenantCacheFactory and not listed: Lepide.Core.Auth.PasswordPolicy.Breached'; now a FrozenSet"
+    },
+    {
+      "id": "M1-R1",
+      "severity": 1,
+      "summary": "Built-in administrator's second factor could be guessed without limit: wrong codes were never counted per address, the ticket never ended, and a right password cleared the per-address count (core.md §9.2)",
+      "fixedIn": "M1 review",
+      "evidence": "SignInHardeningTests before the fix: M1_R1 failed (right code after 5 wrong ones: expected 401, got 204); after: passes. Wrong codes now count in core.address_throttle with password failures, the ticket ends at the threshold, the address is refused, and only a complete sign-in clears the count"
+    },
+    {
+      "id": "M1-R2",
+      "severity": 2,
+      "summary": "Lock-out counts were read-then-written, so parallel wrong passwords or codes were counted about once per burst; the tenant cache could hand concurrent callers separate rate-limit windows",
+      "fixedIn": "M1 review",
+      "evidence": "SignInHardeningTests before the fix: M1_R2 codes failed (40 parallel wrong codes all checked: auth.invalid_code=40), M1_R2 passwords failed (30 parallel wrong passwords, no lock); after: both pass. Counting and locking are one statement; verification holds the ticket and user_mfa rows FOR UPDATE; TenantCache.GetOrAddAsync shares one factory call per key through AddOrUpdate. The limiter race did not reproduce before the fix (M1_R2 limit test passed); its fix rests on the code reading"
+    },
+    {
+      "id": "M1-R3",
+      "severity": 3,
+      "summary": "The verification checkpoint read the live head after the REPEATABLE READ walk committed, so it could name entries the run never walked, which the anchor then copied (core.md §9.4)",
+      "fixedIn": "M1 review",
+      "evidence": "Confirmed by reading; M1_R3 (40 verifications against 6 parallel writers) did not reproduce the window before the fix and is kept as a regression test. The checkpoint is now inserted inside the same snapshot transaction"
+    },
+    {
+      "id": "M1-R4",
+      "severity": 3,
+      "summary": "A recovery code, a time-based code and a sign-in ticket could each be used twice by concurrent requests (two sessions from one ticket)",
+      "fixedIn": "M1 review",
+      "evidence": "SignInHardeningTests before the fix: M1_R4 failed (one recovery code accepted on 5 of 6 tickets; one ticket made 6 sessions); after: exactly one. Codes are spent by conditional updates; the ticket is consumed only where consumed_at is null, else pre_auth_expired"
+    },
+    {
+      "id": "M1-R5",
+      "severity": 4,
+      "summary": "The host lookup cache kept every Host header seen, including made-up ones, without limit",
+      "fixedIn": "M1 review",
+      "evidence": "SignInHardeningTests before the fix: M1_R5 failed (1501 hosts cached after 1500 made-up hosts); after: at most TenantRegistry.MaxCachedHosts (1000), known hosts always kept"
     }
   ],
   "observations": [

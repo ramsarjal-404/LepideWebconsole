@@ -125,11 +125,9 @@ public sealed class SignInFlow(
             return Generic();
         }
 
-        if (user.BuiltIn)
-        {
-            await session.ExecuteAsync("delete from core.address_throttle where user_id = $1 and address = $2", ct, user.Id, address.ToString());
-        }
-        else if (user.FailedCount > 0)
+        // The built-in administrator's per-address count is cleared only by a complete sign-in (CompleteSignInAsync), so a right password
+        // between wrong codes does not start the count again (M1-R1).
+        if (!user.BuiltIn && user.FailedCount > 0)
         {
             await session.ExecuteAsync("update core.user_credentials set failed_count = 0 where user_id = $1", ct, user.Id);
         }
@@ -183,31 +181,41 @@ public sealed class SignInFlow(
         var now = time.GetUtcNow();
         if (user.BuiltIn)
         {
-            var count = await session.ScalarAsync<int>("""
-                insert into core.address_throttle (user_id, address, failed_count, updated_at) values ($1, $2, 1, $3)
-                on conflict (user_id, address) do update set failed_count = core.address_throttle.failed_count + 1, updated_at = $3
-                returning failed_count
-                """, ct, user.Id, address.ToString(), now);
-            if (lockout && count >= threshold)
-            {
-                await session.ExecuteAsync("update core.address_throttle set failed_count = 0, refused_until = $3 where user_id = $1 and address = $2",
-                    ct, user.Id, address.ToString(), now.AddMinutes(lockMinutes));
-            }
-
+            await CountAddressFailureAsync(user.Id, address, lockout, threshold, lockMinutes, ct);
             return;
         }
 
-        var failed = user.FailedCount + 1;
-        if (lockout && failed >= threshold)
+        // One statement counts the failure and, at the threshold, locks: concurrent failures are each counted (M1-R2).
+        var until = now.AddMinutes(lockMinutes);
+        var locked = await session.ScalarAsync<bool>("""
+            update core.user_credentials
+            set failed_count = case when $2 and failed_count + 1 >= $3 then 0 else failed_count + 1 end,
+                locked_until = case when $2 and failed_count + 1 >= $3 then $4 else locked_until end
+            where user_id = $1
+            returning $2 and failed_count = 0 and locked_until = $4
+            """, ct, user.Id, lockout, threshold, until);
+        if (locked)
         {
-            var until = now.AddMinutes(lockMinutes);
-            await session.ExecuteAsync("update core.user_credentials set failed_count = 0, locked_until = $2 where user_id = $1", ct, user.Id, until);
             await LockedAsync(user.Id, user.Login, until, "password");
         }
-        else
-        {
-            await session.ExecuteAsync("update core.user_credentials set failed_count = $2 where user_id = $1", ct, user.Id, failed);
-        }
+    }
+
+    /// <summary>
+    /// The built-in administrator's failures, password or second factor, counted per client address (§9.2): at the threshold that address is
+    /// refused for <paramref name="lockMinutes"/>. True when this failure reached the threshold.
+    /// </summary>
+    private async Task<bool> CountAddressFailureAsync(Guid userId, IPAddress address, bool lockout, int threshold, int lockMinutes, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        return await session.ScalarAsync<bool>("""
+            insert into core.address_throttle as t (user_id, address, failed_count, refused_until, updated_at)
+            values ($1, $2, case when $4 and 1 >= $5 then 0 else 1 end, case when $4 and 1 >= $5 then $6 end, $3)
+            on conflict (user_id, address) do update
+            set failed_count = case when $4 and t.failed_count + 1 >= $5 then 0 else t.failed_count + 1 end,
+                refused_until = case when $4 and t.failed_count + 1 >= $5 then $6 else t.refused_until end,
+                updated_at = $3
+            returning $4 and refused_until = $6
+            """, ct, userId, address.ToString(), now, lockout, threshold, now.AddMinutes(lockMinutes));
     }
 
     private Task LockedAsync(Guid userId, string login, DateTimeOffset until, string cause)
@@ -239,7 +247,16 @@ public sealed class SignInFlow(
     /// <summary>POST /auth/sign-in/verify</summary>
     public async Task<IResult> VerifyAsync(HttpContext http, CodeRequest body, CancellationToken ct)
     {
-        if (!await TicketHasPurposeAsync("second_factor", ct))
+        if (caller.Kind != CallerKind.PreSignIn || caller.PreAuthPurpose != "second_factor")
+        {
+            return AuthProblems.PreAuthExpired();
+        }
+
+        // One verification of a ticket, and of a user's second factor, at a time: the ticket row and the user_mfa row are locked until this
+        // request commits, so concurrent requests see what the first one spent or counted (M1-R2, M1-R4).
+        await session.BeginAsync(ct);
+        if (!await session.ScalarAsync<bool>(
+                "select exists (select 1 from core.pre_auth_tickets where id = $1 and consumed_at is null for update)", ct, caller.PreAuthTicketId))
         {
             return AuthProblems.PreAuthExpired();
         }
@@ -247,7 +264,7 @@ public sealed class SignInFlow(
         var userId = caller.UserId!.Value;
         var mfa = await ReadMfaAsync(userId, ct);
         var now = time.GetUtcNow();
-        if (mfa is null || mfa.LockedUntil > now)
+        if (mfa is null || mfa.LockedUntil > now || (mfa.BuiltIn && !testing.DisableLockout && await AddressRefusedAsync(userId, now, ct)))
         {
             return AuthProblems.PreAuthExpired();
         }
@@ -261,8 +278,14 @@ public sealed class SignInFlow(
                 return await SecondFactorFailedAsync(userId, mfa, InvalidRecoveryCode(), ct);
             }
 
-            await session.ExecuteAsync("update core.user_mfa set recovery_codes_hash = array_remove(recovery_codes_hash, $2), failed_count = 0 where user_id = $1",
-                ct, userId, hash);
+            if (await session.ExecuteAsync("""
+                    update core.user_mfa set recovery_codes_hash = array_remove(recovery_codes_hash, $2), failed_count = 0
+                    where user_id = $1 and $2 = any(recovery_codes_hash)
+                    """, ct, userId, hash) == 0)
+            {
+                return await SecondFactorFailedAsync(userId, mfa, InvalidRecoveryCode(), ct);
+            }
+
             method = "recovery_code";
         }
         else
@@ -274,12 +297,18 @@ public sealed class SignInFlow(
                 return await SecondFactorFailedAsync(userId, mfa, InvalidCode(), ct);
             }
 
-            await session.ExecuteAsync("update core.user_mfa set last_totp_step = $2, failed_count = 0 where user_id = $1", ct, userId, step.Value);
+            if (await session.ExecuteAsync("""
+                    update core.user_mfa set last_totp_step = $2, failed_count = 0
+                    where user_id = $1 and (last_totp_step is null or last_totp_step < $2)
+                    """, ct, userId, step.Value) == 0)
+            {
+                return await SecondFactorFailedAsync(userId, mfa, InvalidCode(), ct);
+            }
+
             method = "totp";
         }
 
-        await CompleteSignInAsync(http, userId, method, ct);
-        return Results.NoContent();
+        return await CompleteSignInAsync(http, userId, method, ct) ? Results.NoContent() : AuthProblems.PreAuthExpired();
     }
 
     private sealed record MfaRow(Guid SecretRef, string[] RecoveryHashes, long? LastStep, int FailedCount, DateTimeOffset? LockedUntil, bool BuiltIn);
@@ -289,6 +318,7 @@ public sealed class SignInFlow(
         await using var command = await session.CommandAsync("""
             select m.totp_secret_ref, m.recovery_codes_hash, m.last_totp_step, m.failed_count, m.locked_until, u.built_in
             from core.user_mfa m join core.users u on u.id = m.user_id where m.user_id = $1
+            for update of m
             """, ct, userId);
         await using var reader = await command.ExecuteReaderAsync(ct);
         return await reader.ReadAsync(ct)
@@ -297,26 +327,41 @@ public sealed class SignInFlow(
             : null;
     }
 
+    private async Task<bool> AddressRefusedAsync(Guid userId, DateTimeOffset now, CancellationToken ct) =>
+        await session.ScalarAsync<DateTimeOffset?>("select refused_until from core.address_throttle where user_id = $1 and address = $2", ct,
+            userId, caller.RemoteAddress.ToString()) > now;
+
     private async Task<IResult> SecondFactorFailedAsync(Guid userId, MfaRow mfa, IResult answer, CancellationToken ct)
     {
         var threshold = await settings.GetAsync<int>(CoreSettings.LockoutThreshold, ct);
         var lockMinutes = await settings.GetAsync<int>(CoreSettings.LockoutMinutes, ct);
-        var failed = mfa.FailedCount + 1;
+        var lockout = !testing.DisableLockout;
         var login = caller.DisplayName;
-        if (!testing.DisableLockout && failed >= threshold && !mfa.BuiltIn)
+        bool reached;
+        if (mfa.BuiltIn)
         {
-            var until = time.GetUtcNow().AddMinutes(lockMinutes);
-            await session.ExecuteAsync("update core.user_mfa set failed_count = 0, locked_until = $2 where user_id = $1", ct, userId, until);
-            if (caller.PreAuthTicketId is { } ticket)
-            {
-                await session.ExecuteAsync("update core.pre_auth_tickets set consumed_at = $2 where id = $1", ct, ticket, time.GetUtcNow());
-            }
-
-            await LockedAsync(userId, login, until, "second_factor");
+            // Never locked; counted per address like its password failures, and the ticket ends at the threshold (§9.2, M1-R1).
+            reached = await CountAddressFailureAsync(userId, caller.RemoteAddress, lockout, threshold, lockMinutes, ct);
         }
         else
         {
-            await session.ExecuteAsync("update core.user_mfa set failed_count = $2 where user_id = $1", ct, userId, failed);
+            var until = time.GetUtcNow().AddMinutes(lockMinutes);
+            reached = await session.ScalarAsync<bool>("""
+                update core.user_mfa
+                set failed_count = case when $2 and failed_count + 1 >= $3 then 0 else failed_count + 1 end,
+                    locked_until = case when $2 and failed_count + 1 >= $3 then $4 else locked_until end
+                where user_id = $1
+                returning $2 and failed_count = 0 and locked_until = $4
+                """, ct, userId, lockout, threshold, until);
+            if (reached)
+            {
+                await LockedAsync(userId, login, until, "second_factor");
+            }
+        }
+
+        if (reached && caller.PreAuthTicketId is { } ticket)
+        {
+            await session.ExecuteAsync("update core.pre_auth_tickets set consumed_at = $2 where id = $1", ct, ticket, time.GetUtcNow());
         }
 
         session.Publish("core.user.sign_in_failed.v1", new { userId, login, ip = caller.RemoteAddress.ToString(), reason = "second_factor" }, "user", userId.ToString());
@@ -433,18 +478,26 @@ public sealed class SignInFlow(
         var login = await session.ScalarAsync<string>("select login from core.users where id = $1", ct, userId) ?? "";
         session.Append(new AuditEntry("core.user.mfa_enrolled", $"{login} enrolled a second factor", TargetKind: "user", TargetId: userId.ToString(),
             TargetName: login, Actor: new AuditActor("user", userId, caller.DisplayName)));
-        await CompleteSignInAsync(http, userId, "totp", ct);
-        return Results.Ok(new RecoveryCodesResponse(codes));
+        return await CompleteSignInAsync(http, userId, "totp", ct) ? Results.Ok(new RecoveryCodesResponse(codes)) : AuthProblems.PreAuthExpired();
     }
 
-    /// <summary>Consumes the ticket, creates the session and its cookie, and records the sign-in (in the session's open transaction, if any).</summary>
-    private async Task CompleteSignInAsync(HttpContext http, Guid userId, string method, CancellationToken ct)
+    /// <summary>
+    /// Consumes the ticket, creates the session and its cookie, and records the sign-in (in the session's open transaction, if any). False,
+    /// with everything rolled back, when another request has already spent the ticket (M1-R4).
+    /// </summary>
+    private async Task<bool> CompleteSignInAsync(HttpContext http, Guid userId, string method, CancellationToken ct)
     {
         var now = time.GetUtcNow();
         var hours = await settings.GetAsync<int>(CoreSettings.SessionAbsoluteHours, ct);
         var token = RandomText.Token();
         var ip = caller.RemoteAddress.ToString();
-        await session.ExecuteAsync("update core.pre_auth_tickets set consumed_at = $2 where id = $1", ct, caller.PreAuthTicketId, now);
+        if (await session.ExecuteAsync("update core.pre_auth_tickets set consumed_at = $2 where id = $1 and consumed_at is null", ct, caller.PreAuthTicketId, now) == 0)
+        {
+            await session.RollbackAsync(ct);
+            return false;
+        }
+
+        await session.ExecuteAsync("delete from core.address_throttle where user_id = $1 and address = $2", ct, userId, ip);
         await session.ExecuteAsync("""
             insert into core.sessions (id, user_id, token_hash, second_factor_verified_at, ip, user_agent, created_at, last_seen_at, expires_at)
             values ($1, $2, $3, $4, $5, $6, $4, $4, $7)
@@ -457,6 +510,7 @@ public sealed class SignInFlow(
         await session.CommitAsync(ct);
         AuthCookies.SetSession(http.Response, token);
         AuthCookies.ClearPreAuth(http.Response);
+        return true;
     }
 
     private async Task<(string Login, string DisplayName, string Kind)> UserNamesAsync(Guid userId, CancellationToken ct)
