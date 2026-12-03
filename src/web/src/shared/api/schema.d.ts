@@ -446,7 +446,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["MemberPage"];
+                    };
                 };
             };
         };
@@ -480,12 +482,14 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description OK */
-                200: {
+                /** @description Created */
+                201: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["AddUserResponse"];
+                    };
                 };
             };
         };
@@ -528,7 +532,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["MemberItem"];
+                    };
                 };
             };
         };
@@ -561,7 +567,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["BulkResults"];
+                    };
                 };
             };
         };
@@ -604,7 +612,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["UserItem"];
+                    };
                 };
             };
         };
@@ -635,7 +645,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["TemporaryPasswordResponse"];
+                    };
                 };
             };
         };
@@ -736,7 +748,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["RoleList"];
+                    };
                 };
             };
         };
@@ -754,12 +768,14 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description OK */
-                200: {
+                /** @description Created */
+                201: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["RoleItem"];
+                    };
                 };
             };
         };
@@ -797,7 +813,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["RoleItem"];
+                    };
                 };
             };
         };
@@ -848,7 +866,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["PermissionList"];
+                    };
                 };
             };
         };
@@ -881,7 +901,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["ApiKeyList"];
+                    };
                 };
             };
         };
@@ -899,12 +921,14 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description OK */
-                200: {
+                /** @description Created */
+                201: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["ApiKeyWithSecret"];
+                    };
                 };
             };
         };
@@ -939,7 +963,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["ApiKeyWithSecret"];
+                    };
                 };
             };
         };
@@ -1553,6 +1579,42 @@ export interface components {
             scope: null | components["schemas"]["ScopeBody"];
             signInMethod: null | string;
         };
+        AddUserResponse: {
+            user: components["schemas"]["UserItem"];
+            assignment: null | components["schemas"]["MemberItem"];
+            temporaryPassword: null | string;
+            reactivated: null | boolean;
+            secretAlreadyReturned: null | boolean;
+        };
+        ApiKeyItem: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            prefix: string;
+            role: null | components["schemas"]["IdName"];
+            createdBy: components["schemas"]["IdDisplayName"];
+            /** Format: date-time */
+            createdAt: string;
+            lastRotatedBy: null | components["schemas"]["IdDisplayName"];
+            /** Format: date-time */
+            lastRotatedAt: null | string;
+            /** Format: date-time */
+            expiresAt: null | string;
+            /** Format: date-time */
+            lastUsedAt: null | string;
+            status: string;
+        };
+        ApiKeyList: {
+            items: components["schemas"]["ApiKeyItem"][];
+            nextCursor: null | string;
+            /** Format: int32 */
+            total: null | number;
+        };
+        ApiKeyWithSecret: {
+            apiKey: null | components["schemas"]["ApiKeyItem"];
+            key: null | string;
+            secretAlreadyReturned: null | boolean;
+        };
         AuditIntegrity: {
             /** Format: date-time */
             checkedAt: null | string;
@@ -1603,6 +1665,9 @@ export interface components {
             total: number;
             totalIsEstimate: boolean;
         };
+        BulkResults: {
+            results: components["schemas"]["ItemResult"][];
+        };
         ChangeAssignmentRequest: {
             /** Format: uuid */
             roleId: null | string;
@@ -1635,6 +1700,16 @@ export interface components {
             secret: string;
             otpauthUri: string;
         };
+        IdDisplayName: {
+            /** Format: uuid */
+            id: string;
+            displayName: string;
+        };
+        IdName: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
         InstallationSettingItem: {
             key: string;
             value: null | components["schemas"]["JsonNode"];
@@ -1652,8 +1727,55 @@ export interface components {
             /** Format: int32 */
             total: null | number;
         };
+        ItemError: {
+            code: string;
+            detail: string;
+        };
+        ItemResult: {
+            /** Format: uuid */
+            id: string;
+            status: string;
+            error: null | components["schemas"]["ItemError"];
+        };
         JsonElement: unknown;
         JsonNode: unknown;
+        MemberItem: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            userId: string;
+            principalKind: string;
+            /** Format: uuid */
+            principalId: string;
+            displayName: string;
+            login: string;
+            domain: null | string;
+            type: string;
+            role: components["schemas"]["IdName"];
+            scope: null | components["schemas"]["ScopeBody"];
+            throughGroups: string[];
+            status: string;
+            builtIn: boolean;
+            mfaEnrolled: boolean;
+            /** Format: date-time */
+            addedAt: string;
+            /** Format: date-time */
+            lastSignInAt: null | string;
+            /** Format: date-time */
+            canApproveFrom: null | string;
+            /** Format: int32 */
+            version: number;
+        };
+        MemberPage: {
+            items: components["schemas"]["MemberItem"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int64 */
+            total: number;
+            totalIsEstimate: boolean;
+        };
         NewPasswordRequest: {
             newPassword: null | string;
         };
@@ -1666,6 +1788,18 @@ export interface components {
         PatchSettingsRequest: {
             items: null | components["schemas"]["PatchSettingsItem"][];
         };
+        PermissionItem: {
+            key: string;
+            module: string;
+            description: string;
+            highImpact: boolean;
+        };
+        PermissionList: {
+            items: components["schemas"]["PermissionItem"][];
+            nextCursor: null | string;
+            /** Format: int32 */
+            total: null | number;
+        };
         PutSettingRequest: {
             value: null | components["schemas"]["JsonNode"];
             /** Format: int32 */
@@ -1676,6 +1810,24 @@ export interface components {
         };
         RemoveMembersRequest: {
             ids: null | string[];
+        };
+        RoleItem: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description: string;
+            builtIn: boolean;
+            /** Format: int64 */
+            memberCount: number;
+            permissionKeys: string[];
+            /** Format: int32 */
+            version: number;
+        };
+        RoleList: {
+            items: components["schemas"]["RoleItem"][];
+            nextCursor: null | string;
+            /** Format: int32 */
+            total: null | number;
         };
         RoleRequest: {
             name: null | string;
@@ -1787,6 +1939,10 @@ export interface components {
             email: null | string;
             password: null | string;
         };
+        TemporaryPasswordResponse: {
+            temporaryPassword: null | string;
+            secretAlreadyReturned: null | boolean;
+        };
         UrlCheckRequest: {
             url: null | string;
         };
@@ -1794,6 +1950,18 @@ export interface components {
             reachable: boolean;
             certificateTrusted: boolean;
             detail: string;
+        };
+        UserItem: {
+            /** Format: uuid */
+            id: string;
+            displayName: string;
+            login: string;
+            email: null | string;
+            kind: string;
+            status: string;
+            builtIn: boolean;
+            /** Format: int32 */
+            version: number;
         };
     };
     responses: never;

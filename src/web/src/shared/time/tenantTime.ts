@@ -28,6 +28,12 @@ export function toTenantTime(instant: string | Date, timeZone: string, options: 
   return options.seconds ? `${text}:${pad(p.second)}` : text;
 }
 
+/** An instant as a local Date whose fields are the tenant's wall-clock time, for `fmtDate` (which takes a Date). */
+export function toTenantDate(instant: string | Date, timeZone: string): Date {
+  const p = partsIn(typeof instant === 'string' ? new Date(instant) : instant, timeZone);
+  return new Date(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+}
+
 /**
  * The tenant's present wall-clock time as a local Date (its year, month, day and time fields are the tenant's), for `rangeFor(preset, now)`,
  * so "Today" is the tenant's day and not the browser's.

@@ -26,9 +26,9 @@ public static class ApiKeysEndpoints
     public static void Map(IEndpointRouteBuilder api)
     {
         var group = api.MapGroup("/api-keys").WithTags("API keys");
-        group.MapGet("", ListAsync).RequirePermission(CorePermissions.ApiKeysView);
-        group.MapPost("", CreateAsync).RequirePermission(CorePermissions.ApiKeysManage).InteractiveOnly();
-        group.MapPost("/{id:guid}/rotate", RotateAsync).RequirePermission(CorePermissions.ApiKeysManage).InteractiveOnly();
+        group.MapGet("", ListAsync).RequirePermission(CorePermissions.ApiKeysView).Produces<ApiKeyList>();
+        group.MapPost("", CreateAsync).RequirePermission(CorePermissions.ApiKeysManage).InteractiveOnly().Produces<ApiKeyWithSecret>(StatusCodes.Status201Created);
+        group.MapPost("/{id:guid}/rotate", RotateAsync).RequirePermission(CorePermissions.ApiKeysManage).InteractiveOnly().Produces<ApiKeyWithSecret>();
         group.MapPost("/{id:guid}/revoke", RevokeAsync).RequirePermission(CorePermissions.ApiKeysManage).InteractiveOnly();
     }
 
@@ -41,26 +41,24 @@ public static class ApiKeysEndpoints
         left join core.users ru on ru.id = k.last_rotated_by
         """;
 
-    private static object ReadKey(NpgsqlDataReader r, DateTimeOffset now)
+    private static ApiKeyItem ReadKey(NpgsqlDataReader r, DateTimeOffset now)
     {
         var expiresAt = r.IsDBNull(11) ? (DateTimeOffset?)null : r.GetFieldValue<DateTimeOffset>(11);
-        return new
-        {
-            id = r.GetGuid(0),
-            name = r.GetString(1),
-            prefix = r.GetString(2),
-            role = r.IsDBNull(3) ? null : new { id = r.GetGuid(3), name = r.GetString(4) },
-            createdBy = new { id = r.GetGuid(5), displayName = r.GetString(6) },
-            createdAt = r.GetFieldValue<DateTimeOffset>(7),
-            lastRotatedBy = r.IsDBNull(8) ? null : new { id = r.GetGuid(8), displayName = r.GetString(9) },
-            lastRotatedAt = r.IsDBNull(10) ? (DateTimeOffset?)null : r.GetFieldValue<DateTimeOffset>(10),
+        return new ApiKeyItem(
+            r.GetGuid(0),
+            r.GetString(1),
+            r.GetString(2),
+            r.IsDBNull(3) ? null : new IdName(r.GetGuid(3), r.GetString(4)),
+            new IdDisplayName(r.GetGuid(5), r.GetString(6)),
+            r.GetFieldValue<DateTimeOffset>(7),
+            r.IsDBNull(8) ? null : new IdDisplayName(r.GetGuid(8), r.GetString(9)),
+            r.IsDBNull(10) ? null : r.GetFieldValue<DateTimeOffset>(10),
             expiresAt,
-            lastUsedAt = r.IsDBNull(12) ? (DateTimeOffset?)null : r.GetFieldValue<DateTimeOffset>(12),
-            status = !r.IsDBNull(13) ? "revoked" : expiresAt <= now ? "expired" : "active",
-        };
+            r.IsDBNull(12) ? null : r.GetFieldValue<DateTimeOffset>(12),
+            !r.IsDBNull(13) ? "revoked" : expiresAt <= now ? "expired" : "active");
     }
 
-    private static async Task<object?> KeyViewAsync(TenantSession session, Guid id, DateTimeOffset now, CancellationToken ct)
+    private static async Task<ApiKeyItem?> KeyViewAsync(TenantSession session, Guid id, DateTimeOffset now, CancellationToken ct)
     {
         await using var command = await session.CommandAsync(KeySelect + " where k.id = $1", ct, id);
         await using var reader = await command.ExecuteReaderAsync(ct);
@@ -70,7 +68,7 @@ public static class ApiKeysEndpoints
     private static async Task<IResult> ListAsync(TenantSession session, TimeProvider time, CancellationToken ct)
     {
         var now = time.GetUtcNow();
-        var items = new List<object>();
+        var items = new List<ApiKeyItem>();
         await using var command = await session.CommandAsync(KeySelect + " order by k.created_at desc limit 1000", ct);
         await using var reader = await command.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))
@@ -78,7 +76,7 @@ public static class ApiKeysEndpoints
             items.Add(ReadKey(reader, now));
         }
 
-        return Results.Ok(new { items, nextCursor = (string?)null, total = items.Count });
+        return Results.Ok(new ApiKeyList(items, null, items.Count));
     }
 
     /// <summary>A new secret: 40 base-62 characters. Returns the full key and the secret part.</summary>
@@ -122,7 +120,7 @@ public static class ApiKeysEndpoints
             case IdempotencyCheck.Replay replay:
                 var existing = await KeyViewAsync(session, Guid.Parse(replay.ResourceId), time.GetUtcNow(), ct);
                 await session.RollbackAsync(ct);
-                return Results.Json(new { apiKey = existing, secretAlreadyReturned = true }, statusCode: StatusCodes.Status201Created);
+                return Results.Json(new ApiKeyWithSecret(existing, null, true), statusCode: StatusCodes.Status201Created);
         }
 
         if (errors.Count > 0)
@@ -151,7 +149,7 @@ public static class ApiKeysEndpoints
             Details: new JsonObject { ["roleId"] = role.Id.ToString(), ["role"] = role.Name, ["expiresInDays"] = body.ExpiresInDays }));
         var view = await KeyViewAsync(session, id, now, ct);
         await session.CommitAsync(ct);
-        return Results.Json(new { apiKey = view, key }, statusCode: StatusCodes.Status201Created);
+        return Results.Json(new ApiKeyWithSecret(view, key, null), statusCode: StatusCodes.Status201Created);
     }
 
     private sealed record KeyRow(Guid Id, string Name, Guid? RoleId, DateTimeOffset? RevokedAt);
@@ -197,7 +195,7 @@ public static class ApiKeysEndpoints
             TargetId: id.ToString(), TargetName: existing.Name));
         var view = await KeyViewAsync(session, id, now, ct);
         await session.CommitAsync(ct);
-        return Results.Ok(new { apiKey = view, key });
+        return Results.Ok(new ApiKeyWithSecret(view, key, null));
     }
 
     private static async Task<IResult> RevokeAsync(Guid id, TenantSession session, Caller caller, TimeProvider time, CancellationToken ct)

@@ -28,6 +28,7 @@ describe('the settings navigation (core.md §8.3)', () => {
   it('shows a Platform admin every built section, in order', () => {
     expect(visibleSettings(session(['core.settings.view', 'core.users.view', 'core.audit_log.view'])).map((i) => i.label)).toEqual([
       'General settings',
+      'Role management',
       'Logs',
       'Application URL',
     ]);

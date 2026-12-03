@@ -23,7 +23,8 @@
         "licence: Ed25519 signed licence files (RFC 8785 of the document), verification (signature and key, schema, kind, deployment, installation, tenant, start date, serial), status by date, IEntitlements (IsLicensed, GetState, CheckCanAdd) cached per tenant for 5 minutes, module gate for jobs and handlers, module endpoints refused with forbidden.licence, read-only mode with AllowedWhenReadOnly, GET /licence, POST /licence/activate (offline file; online answers 503 until A-03), POST /licence/refresh, GET /licence/usage, core.licence.check and core.licence.meter jobs, Testing entitlements hook; Lepide.LicenceIssuer; tests/fixtures/licences/development.lic (no modules at M1) activated by Lepide.Admin for every tenant a development build creates (TC-CORE-26, 27, 28 part, 43, 45, 62)",
         "audit log and hosting: GET /audit-log (paged, date range required up to 366 days, filters, sort) and GET /audit-log/{seq}; core.tenant.created written by Lepide.Admin on the keyed chain; TC-CORE-24 over every changing endpoint from the route table, with the exemption list checked; HTTPS-only listening with a self-signed certificate kept in the keys folder (password protected with DPAPI); the deploy smoke test checks HTTPS, no plain HTTP and no API description; the API description is served only in Development and Testing (closes M0-R7, M0-R13)",
         "web, part 1: API client generated from the OpenAPI document (openapi-typescript, openapi-fetch; /session and sign-in responses typed), session loading and expiry, router; sign-in pages /login (SignIn unchanged, six slides), /login/verify, /login/enrol (QR code, setup key, recovery codes), /login/password, /login/help; console shell (sidebar, account menu with theme and sign-out); Home (greeting, module tiles, empty state at M1); Playwright suite against a real server over a throwaway installation with axe on every page (TC-LOGIN-01, 02, 03, 04, 05, 07, 08, 10, 11, 12, 15, 16; TC-HOME-01, 02, 03, 04, 05, 11, 12)",
-        "web, part 2a: settings frame (SectionNav from core.md 8.3 by permission and deployment; /settings opens the first visible section; no-access state; leave-without-saving guard), General settings (organisation name, IP allow list dialog, time zone, two retention periods with the shorten confirmation, the two logging cards), Application URL (rules, reachability check, save anyway), Logs (server-paged audit log, date range in the tenant zone, searches, sort, pager, entry drawer with seconds, integrity banner); toTenantTime and tenant date ranges; installation settings API GET/PATCH /installation/settings (primary tenant only; tenant audit first, then the control plane); typed responses for settings, installation settings, audit log and integrity (TC-CORE-53; TC-SETTINGS-GENERAL-01, 02, 03, 04, 08, 09, 10, 11; TC-SETTINGS-APPLICATION-URL-01, 02, 03, 05, 10)"
+        "web, part 2a: settings frame (SectionNav from core.md 8.3 by permission and deployment; /settings opens the first visible section; no-access state; leave-without-saving guard), General settings (organisation name, IP allow list dialog, time zone, two retention periods with the shorten confirmation, the two logging cards), Application URL (rules, reachability check, save anyway), Logs (server-paged audit log, date range in the tenant zone, searches, sort, pager, entry drawer with seconds, integrity banner); toTenantTime and tenant date ranges; installation settings API GET/PATCH /installation/settings (primary tenant only; tenant audit first, then the control plane); typed responses for settings, installation settings, audit log and integrity (TC-CORE-53; TC-SETTINGS-GENERAL-01, 02, 03, 04, 08, 09, 10, 11; TC-SETTINGS-APPLICATION-URL-01, 02, 03, 05, 10)",
+        "web, part 2b: Settings › Role management with three tabs. Members: server-paged list with sort, type and role filters, multi-select, a row menu whose disabled items give their reason, Add local user with an Idempotency-Key and the one-time temporary password, Change role, Reset password, Reset two-factor authentication, Unlock, Disable/Enable, and Remove (single and bulk). Roles: a configuration list with Add/Edit/View role and the per-module permission picker, where permissions the caller doesn't hold can't be ticked. API keys: create (key shown once), rotate and revoke. Server responses are typed records with .Produces<T>. Unit tests TC-SETTINGS-ROLE-MANAGEMENT-02/04/07/12/13/21; end-to-end tests TC-01/04/06/08/09/11/26 with axe checks"
       ],
       "slicesPlanned": [
         "access, carried: POST /role-assignments for directory users and groups and GET /directory-search (need core.identities, M2); TC-CORE-12 and 15(c) for groups (M2); approver cooling-off facts approver_since and core.user.approver_changed.v1 (need the action framework's approving permissions, M8; created_at, created_by and last_admin_reset_at are already recorded); core.actions.new_approver_wait_hours: a lowered value applies only after the old wait has passed, and lowering publishes core.user.approver_changed.v1 (M8, with its only reader, the action framework)",
@@ -74,7 +75,11 @@
         "D-M1-40: time-zone options map names browsers still list but IANA has replaced to the current ones (Asia/Calcutta to Asia/Kolkata and ten others), and always include the saved zone",
         "D-M1-41: General settings has no footer card of its own in the design system, so Save settings sits in the footer of a last, empty SetCard (the page's one primary)",
         "D-M1-42: the accessibility check waits for running animations to finish before measuring, so a dialog is checked as people see it once it has faded in (it failed colour contrast mid-fade)",
-        "D-M1-43: the end-to-end spec files run in a fixed order (01-, 02-) and share the built-in administrator's second-factor secret through the run's own folder; each file signs in once and reuses the page"
+        "D-M1-43: the end-to-end spec files run in a fixed order (01-, 02-) and share the built-in administrator's second-factor secret through the run's own folder; each file signs in once and reuses the page",
+        "D-M1-44: the Add local user dialog uses the icon 'user'; the spec's 'user_plus' is not in the design system's icon set",
+        "D-M1-45: table row menus use the app's RowMenu (design-system FloatingPop with the same .pop__item entries, keyboard handling and disabled reasons) because the design system's Menu is clipped inside a DataTable's scroll box (DS-CR-2)",
+        "D-M1-46: fmtDate takes a Date, so tenant dates go through toTenantDate (a local Date carrying the tenant's wall-clock fields); fmtDateTime keeps taking toTenantTime's text",
+        "D-M1-47: header actions of Role management live on the page and the tab bodies get open/close props; the Remove members button is enabled by a count of removable selected rows that the Members tab reports"
       ]
     }
   },
@@ -99,6 +104,13 @@
       "summary": "Design system: TooltipHost keeps an empty role=\"tooltip\" element (.tipfloat) in the page, hidden only by opacity; axe reports aria-tooltip-name (serious). The end-to-end accessibility check leaves out that one element while it is not shown (.tipfloat:not(.on)); a change request to the design system is needed",
       "fixBy": "design system",
       "owner": "design system owners"
+    },
+    {
+      "id": "DS-CR-2",
+      "severity": 3,
+      "summary": "Design system: Menu draws its .pop inside the trigger's parent, so inside a DataTable (.tbl-wrap overflow:auto) it is clipped. The app uses RowMenu (FloatingPop) until Menu can float; a change request to the design system is needed",
+      "fixBy": "design system",
+      "owner": "design system team"
     }
   ],
   "assumptionsVerified": [],
@@ -195,6 +207,20 @@
       "summary": "Time-zone list offered superseded names (Asia/Calcutta) and could miss the saved zone",
       "fixedIn": "M1 web part 2a",
       "evidence": "src/web/src/modules/core/settings/settings.test.tsx failed before the mapping"
+    },
+    {
+      "id": "M1-D12",
+      "severity": 2,
+      "summary": "Row action menu in the Members table was clipped by the table's scroll box, so its items could not be clicked",
+      "fixedIn": "M1 web part 2b",
+      "evidence": "tests/e2e/03-role-management.spec.ts TC-SETTINGS-ROLE-MANAGEMENT-08 failed (a table cell intercepted the click on Reset password) before RowMenu"
+    },
+    {
+      "id": "M1-D13",
+      "severity": 3,
+      "summary": "End-to-end sign-in helper read the enrolment key before the page showed it (empty key, intermittent failure)",
+      "fixedIn": "M1 web part 2b",
+      "evidence": "03-role-management.spec.ts run alone failed in signInAdmin (totp on an empty secret) before the wait"
     }
   ]
 }

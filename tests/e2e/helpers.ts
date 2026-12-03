@@ -85,6 +85,8 @@ export async function signInAdmin(page: Page, email: string, password: string) {
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: /sign in/i }).click();
   await expect(page).toHaveURL(/\/login\/enrol/);
+  // The key is fetched after the page draws: wait for it rather than reading an empty element.
+  await expect(page.locator('code').first()).toHaveText(/[A-Z2-7]{4}/);
   const key = (await page.locator('code').first().innerText()).replace(/\s/g, '');
   await page.getByRole('button', { name: 'Next' }).click();
   await page.getByLabel('Verification code').fill(await freshCode(key));

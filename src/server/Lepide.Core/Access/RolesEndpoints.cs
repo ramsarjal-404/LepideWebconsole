@@ -19,11 +19,11 @@ public static class RolesEndpoints
     public static void Map(IEndpointRouteBuilder api)
     {
         var group = api.MapGroup("").WithTags("Roles");
-        group.MapGet("/roles", ListAsync).RequirePermission(CorePermissions.RolesView);
-        group.MapPost("/roles", AddAsync).RequirePermission(CorePermissions.RolesManage).InteractiveOnly();
-        group.MapPut("/roles/{id:guid}", ChangeAsync).RequirePermission(CorePermissions.RolesManage).InteractiveOnly();
+        group.MapGet("/roles", ListAsync).RequirePermission(CorePermissions.RolesView).Produces<RoleList>();
+        group.MapPost("/roles", AddAsync).RequirePermission(CorePermissions.RolesManage).InteractiveOnly().Produces<RoleItem>(StatusCodes.Status201Created);
+        group.MapPut("/roles/{id:guid}", ChangeAsync).RequirePermission(CorePermissions.RolesManage).InteractiveOnly().Produces<RoleItem>();
         group.MapDelete("/roles/{id:guid}", RemoveAsync).RequirePermission(CorePermissions.RolesManage).InteractiveOnly();
-        group.MapGet("/permissions", PermissionsAsync).RequirePermission(CorePermissions.RolesView);
+        group.MapGet("/permissions", PermissionsAsync).RequirePermission(CorePermissions.RolesView).Produces<PermissionList>();
     }
 
     private const string RoleSelect = """
@@ -34,18 +34,10 @@ public static class RolesEndpoints
         from core.roles r left join core.role_permissions rp on rp.role_id = r.id
         """;
 
-    private static object ReadRole(NpgsqlDataReader r) => new
-    {
-        id = r.GetGuid(0),
-        name = r.GetString(1),
-        description = r.GetString(2),
-        builtIn = r.GetBoolean(3),
-        memberCount = r.GetInt64(6),
-        permissionKeys = r.GetFieldValue<string[]>(5).Order(StringComparer.Ordinal).ToArray(),
-        version = r.GetInt32(4),
-    };
+    private static RoleItem ReadRole(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetBoolean(3), r.GetInt64(6),
+        r.GetFieldValue<string[]>(5).Order(StringComparer.Ordinal).ToArray(), r.GetInt32(4));
 
-    private static async Task<object?> RoleViewAsync(TenantSession session, Guid id, CancellationToken ct)
+    private static async Task<RoleItem?> RoleViewAsync(TenantSession session, Guid id, CancellationToken ct)
     {
         await using var command = await session.CommandAsync(RoleSelect + " where r.id = $1 group by r.id", ct, id);
         await using var reader = await command.ExecuteReaderAsync(ct);
@@ -55,7 +47,7 @@ public static class RolesEndpoints
     /// <summary>GET /roles: a configuration list (limit=1000), built-in roles first.</summary>
     private static async Task<IResult> ListAsync(TenantSession session, CancellationToken ct)
     {
-        var items = new List<object>();
+        var items = new List<RoleItem>();
         await using var command = await session.CommandAsync(RoleSelect + " group by r.id order by r.built_in_key is null, lower(r.name) limit 1000", ct);
         await using var reader = await command.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))
@@ -63,20 +55,20 @@ public static class RolesEndpoints
             items.Add(ReadRole(reader));
         }
 
-        return Results.Ok(new { items, nextCursor = (string?)null, total = items.Count });
+        return Results.Ok(new RoleList(items, null, items.Count));
     }
 
     private static async Task<IResult> PermissionsAsync(TenantSession session, CancellationToken ct)
     {
-        var items = new List<object>();
+        var items = new List<PermissionItem>();
         await using var command = await session.CommandAsync("select key, module, description, high_impact from core.permissions order by module, key", ct);
         await using var reader = await command.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))
         {
-            items.Add(new { key = reader.GetString(0), module = reader.GetString(1), description = reader.GetString(2), highImpact = reader.GetBoolean(3) });
+            items.Add(new PermissionItem(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetBoolean(3)));
         }
 
-        return Results.Ok(new { items, nextCursor = (string?)null, total = items.Count });
+        return Results.Ok(new PermissionList(items, null, items.Count));
     }
 
     /// <summary>Checks the fields; returns the trimmed name, description and keys (with core.home.view, which every role has), or errors.</summary>

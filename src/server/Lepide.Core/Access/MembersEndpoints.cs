@@ -34,12 +34,12 @@ public static partial class MembersEndpoints
     public static void Map(IEndpointRouteBuilder api)
     {
         var group = api.MapGroup("").WithTags("Members");
-        group.MapGet("/role-assignments", ListAsync).RequirePermission(CorePermissions.UsersView);
-        group.MapPost("/users", AddUserAsync).RequirePermission(CorePermissions.UsersManage).InteractiveOnly();
-        group.MapPatch("/role-assignments/{id:guid}", ChangeAssignmentAsync).RequirePermission(CorePermissions.UsersManage).InteractiveOnly();
-        group.MapPost("/role-assignments/remove", RemoveAsync).RequirePermission(CorePermissions.UsersManage).InteractiveOnly();
-        group.MapPatch("/users/{id:guid}", ChangeUserAsync).RequirePermission(CorePermissions.UsersManage).InteractiveOnly();
-        group.MapPost("/users/{id:guid}/reset-password", ResetPasswordAsync).RequirePermission(CorePermissions.UsersManage).InteractiveOnly();
+        group.MapGet("/role-assignments", ListAsync).RequirePermission(CorePermissions.UsersView).Produces<MemberPage>();
+        group.MapPost("/users", AddUserAsync).RequirePermission(CorePermissions.UsersManage).InteractiveOnly().Produces<AddUserResponse>(StatusCodes.Status201Created);
+        group.MapPatch("/role-assignments/{id:guid}", ChangeAssignmentAsync).RequirePermission(CorePermissions.UsersManage).InteractiveOnly().Produces<MemberItem>();
+        group.MapPost("/role-assignments/remove", RemoveAsync).RequirePermission(CorePermissions.UsersManage).InteractiveOnly().Produces<BulkResults>();
+        group.MapPatch("/users/{id:guid}", ChangeUserAsync).RequirePermission(CorePermissions.UsersManage).InteractiveOnly().Produces<UserItem>();
+        group.MapPost("/users/{id:guid}/reset-password", ResetPasswordAsync).RequirePermission(CorePermissions.UsersManage).InteractiveOnly().Produces<TemporaryPasswordResponse>();
         group.MapPost("/users/{id:guid}/reset-mfa", ResetMfaAsync).RequirePermission(CorePermissions.UsersManage).InteractiveOnly();
         group.MapPost("/users/{id:guid}/unlock", UnlockAsync).RequirePermission(CorePermissions.UsersManage).InteractiveOnly();
     }
@@ -59,30 +59,28 @@ public static partial class MembersEndpoints
         where u.removed_at is null
         """;
 
-    private static object ReadMember(Npgsql.NpgsqlDataReader r) => new
-    {
-        id = r.GetGuid(0),
-        userId = r.GetGuid(1),
-        principalKind = r.GetString(2),
-        principalId = r.GetGuid(3),
-        displayName = r.GetString(4),
-        login = r.GetString(5),
-        domain = (string?)null,
-        type = r.GetString(6) switch { "local" => "local_user", "directory" => "directory_user", _ => "sso_user" },
-        role = new { id = r.GetGuid(7), name = r.GetString(8) },
-        scope = r.IsDBNull(9) ? (JsonElement?)null : JsonDocument.Parse(r.GetString(9)).RootElement.Clone(),
-        throughGroups = Array.Empty<string>(),
-        status = r.GetString(10) == "disabled" ? "disabled" : r.GetBoolean(16) ? "locked" : "active",
-        builtIn = r.GetBoolean(11),
-        mfaEnrolled = r.GetBoolean(12),
-        addedAt = r.GetFieldValue<DateTimeOffset>(13),
-        lastSignInAt = r.IsDBNull(14) ? (DateTimeOffset?)null : r.GetFieldValue<DateTimeOffset>(14),
+    private static MemberItem ReadMember(Npgsql.NpgsqlDataReader r) => new(
+        r.GetGuid(0),
+        r.GetGuid(1),
+        r.GetString(2),
+        r.GetGuid(3),
+        r.GetString(4),
+        r.GetString(5),
+        null,
+        r.GetString(6) switch { "local" => "local_user", "directory" => "directory_user", _ => "sso_user" },
+        new IdName(r.GetGuid(7), r.GetString(8)),
+        r.IsDBNull(9) ? null : JsonSerializer.Deserialize<ScopeBody>(r.GetString(9), JsonSerializerOptions.Web),
+        [],
+        r.GetString(10) == "disabled" ? "disabled" : r.GetBoolean(16) ? "locked" : "active",
+        r.GetBoolean(11),
+        r.GetBoolean(12),
+        r.GetFieldValue<DateTimeOffset>(13),
+        r.IsDBNull(14) ? null : r.GetFieldValue<DateTimeOffset>(14),
         // The approver cooling-off arrives with the action framework (M8); until then nobody can sign off, so none is shown.
-        canApproveFrom = (DateTimeOffset?)null,
-        version = r.GetInt32(15),
-    };
+        null,
+        r.GetInt32(15));
 
-    private static async Task<object?> MemberOfUserAsync(TenantSession session, Guid userId, DateTimeOffset now, CancellationToken ct)
+    private static async Task<MemberItem?> MemberOfUserAsync(TenantSession session, Guid userId, DateTimeOffset now, CancellationToken ct)
     {
         await using var command = await session.CommandAsync(MemberSelect + " and u.id = $2", ct, now, userId);
         await using var reader = await command.ExecuteReaderAsync(ct);
@@ -165,7 +163,7 @@ public static partial class MembersEndpoints
         }
 
         var total = await session.ScalarAsync<long>($"select count(*) from ({MemberSelect}{where}) m", ct, [.. values]);
-        var items = new List<object>();
+        var items = new List<MemberItem>();
         await using (var command = await session.CommandAsync($"{MemberSelect}{where} order by {order} limit {pageSize} offset {(page - 1) * pageSize}", ct, [.. values]))
         await using (var reader = await command.ExecuteReaderAsync(ct))
         {
@@ -175,7 +173,7 @@ public static partial class MembersEndpoints
             }
         }
 
-        return Results.Ok(new { items, page, pageSize, total, totalIsEstimate = false });
+        return Results.Ok(new MemberPage(items, page, pageSize, total, false));
     }
 
     // ---- POST /users ---------------------------------------------------------------------------------------------------------------------
@@ -196,10 +194,7 @@ public static partial class MembersEndpoints
             : null;
     }
 
-    private static object UserView(UserRow u, string? email) => new
-    {
-        id = u.Id, displayName = u.DisplayName, login = u.Login, email, kind = u.Kind, status = u.Status, builtIn = u.BuiltIn, version = u.Version,
-    };
+    private static UserItem UserView(UserRow u, string? email) => new(u.Id, u.DisplayName, u.Login, email, u.Kind, u.Status, u.BuiltIn, u.Version);
 
     private static async Task<IResult> AddUserAsync(HttpContext http, AddUserRequest body, TenantSession session, IdempotencyStore idempotency, Caller caller,
         IEnumerable<IModule> modules, PasswordHashing passwords, TimeProvider time, CancellationToken ct)
@@ -249,7 +244,7 @@ public static partial class MembersEndpoints
                 var existing = await UserAsync(session, "id = $1", ct, Guid.Parse(replay.ResourceId));
                 var member = await MemberOfUserAsync(session, existing!.Id, time.GetUtcNow(), ct);
                 await session.RollbackAsync(ct);
-                return Results.Json(new { user = UserView(existing, existing.Login), assignment = member, temporaryPassword = (string?)null, secretAlreadyReturned = true },
+                return Results.Json(new AddUserResponse(UserView(existing, existing.Login), member, null, null, true),
                     statusCode: StatusCodes.Status201Created);
         }
 
@@ -313,7 +308,7 @@ public static partial class MembersEndpoints
         var user = await UserAsync(session, "id = $1", ct, userId);
         await session.CommitAsync(ct);
 
-        return Results.Json(new { user = UserView(user!, email), assignment = member2, temporaryPassword = temporary, reactivated },
+        return Results.Json(new AddUserResponse(UserView(user!, email), member2, temporary, reactivated, null),
             statusCode: StatusCodes.Status201Created);
     }
 
@@ -395,7 +390,7 @@ public static partial class MembersEndpoints
         }
 
         var now = time.GetUtcNow();
-        var results = new List<object>();
+        var results = new List<ItemResult>();
         await session.BeginAsync(ct);
         foreach (var id in body.Ids.Distinct())
         {
@@ -418,7 +413,7 @@ public static partial class MembersEndpoints
                 // Every item has an entry, refused ones included (TC-CORE-15), so the answer is never a success without one.
                 session.Append(new AuditEntry("core.role_assignment.removed", $"{caller.DisplayName} was refused removing member {user?.DisplayName ?? id.ToString()}",
                     "failure", "user", user?.Id.ToString() ?? id.ToString(), user?.DisplayName, new JsonObject { ["reason"] = code }));
-                results.Add(new { id, status = "failed", error = new { code, detail } });
+                results.Add(new ItemResult(id, "failed", new ItemError(code, detail!)));
                 continue;
             }
 
@@ -428,11 +423,11 @@ public static partial class MembersEndpoints
                 TargetKind: "user", TargetId: user.Id.ToString(), TargetName: user.DisplayName));
             session.Append(new AuditEntry("core.user.removed", $"{caller.DisplayName} removed user {user.DisplayName}",
                 TargetKind: "user", TargetId: user.Id.ToString(), TargetName: user.DisplayName));
-            results.Add(new { id, status = "succeeded", error = (object?)null });
+            results.Add(new ItemResult(id, "succeeded", null));
         }
 
         await session.CommitAsync(ct);
-        return Results.Ok(new { results });
+        return Results.Ok(new BulkResults(results));
     }
 
     /// <summary>Soft delete (§9.6): the row and its ID stay; credentials, second factor and sessions go.</summary>
@@ -595,7 +590,7 @@ public static partial class MembersEndpoints
                 return refused.Answer;
             case IdempotencyCheck.Replay:
                 await session.RollbackAsync(ct);
-                return Results.Ok(new { temporaryPassword = (string?)null, secretAlreadyReturned = true });
+                return Results.Ok(new TemporaryPasswordResponse(null, true));
         }
 
         var now = time.GetUtcNow();
@@ -610,7 +605,7 @@ public static partial class MembersEndpoints
         session.Append(new AuditEntry("core.user.password_reset", $"{caller.DisplayName} reset the password of {user!.DisplayName}",
             TargetKind: "user", TargetId: id.ToString(), TargetName: user.DisplayName));
         await session.CommitAsync(ct);
-        return Results.Ok(new { temporaryPassword = temporary });
+        return Results.Ok(new TemporaryPasswordResponse(temporary, null));
     }
 
     private static async Task MarkAdministratorResetAsync(TenantSession session, Guid userId, Caller caller, DateTimeOffset now, CancellationToken ct)

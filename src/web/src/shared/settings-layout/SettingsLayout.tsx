@@ -14,7 +14,7 @@ const has = (s: Session, key: string) => s.permissions.includes(key);
  */
 export const SETTINGS_ITEMS: SettingsItem[] = [
   { value: 'general', label: 'General settings', icon: 'sliders', to: '/settings/general', shown: (s) => has(s, 'core.settings.view') },
-  // Role management (core.users.view) is added with its screen, in the next slice of web part 2.
+  { value: 'role-management', label: 'Role management', icon: 'users', to: '/settings/role-management', shown: (s) => has(s, 'core.users.view') },
   { value: 'logs', label: 'Logs', icon: 'list', to: '/settings/logs', shown: (s) => has(s, 'core.audit_log.view') },
   {
     value: 'application-url',
