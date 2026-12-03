@@ -80,6 +80,8 @@ export default async function globalSetup() {
     LEPIDE_KEYS_DIR: join(dir, 'keys'),
     LEPIDE_CONFIG: join(dir, 'server.json'),
   };
+  // The run's folder, for state the spec files share (the administrator's second-factor secret).
+  process.env.LEPIDE_E2E_DIR = dir;
   // A self-signed test server: Node's own requests in this set-up accept it.
   process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 

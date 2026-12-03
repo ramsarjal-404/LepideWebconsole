@@ -10,6 +10,7 @@ import { fetchSession, markSignedOutByUser, sessionKey, takeSignedOutByUser, use
 function takeOrPlain(here: string, wasSignedIn: boolean): string {
   return wasSignedIn ? '/login' : signInAddress(here);
 }
+import { visibleSettings } from '../../shared/settings-layout/SettingsLayout';
 import { SessionContext } from './sessionContext';
 
 /** Security modules in the sidebar's order (core.md §9.9), each shown when licensed and accessible. */
@@ -174,6 +175,10 @@ export function ConsoleShell() {
               ))}
             </div>
             <div className="lf-dock__foot">
+              {/* Settings when at least one of its sections is visible (core.md §8.3, §9.9). */}
+              {visibleSettings(current).length > 0 && (
+                <NavItem to="/settings" label="Settings" icon={<Icon name="settings" size={19} />} current={location.pathname.startsWith('/settings')} />
+              )}
               <AccountMenu session={current} />
             </div>
           </nav>

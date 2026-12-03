@@ -22,6 +22,9 @@ if (builder.Environment.IsEnvironment("Testing"))
 #endif
 
 builder.Services.AddLepidePlatform();
+// Numbers are numbers: the web defaults also accept them written as strings, which the API does not (and the OpenAPI document then says
+// every integer may be a string).
+builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.Strict);
 builder.Services.AddOpenApi("v1");
 builder.Services.AddProblemDetails();
 foreach (var module in modules)

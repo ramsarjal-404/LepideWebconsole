@@ -76,7 +76,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["AuditIntegrity"];
+                    };
                 };
             };
         };
@@ -1003,7 +1005,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["SettingsList"];
+                    };
                 };
             };
         };
@@ -1030,7 +1034,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["SettingsList"];
+                    };
                 };
             };
         };
@@ -1059,7 +1065,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["SettingItem"];
+                    };
                 };
             };
         };
@@ -1083,7 +1091,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["SettingItem"];
+                    };
                 };
             };
         };
@@ -1121,7 +1131,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["UrlCheckResponse"];
+                    };
                 };
             };
         };
@@ -1420,7 +1432,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["AuditLogPage"];
+                    };
                 };
             };
         };
@@ -1455,7 +1469,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["AuditLogEntry"];
+                    };
                 };
             };
         };
@@ -1465,6 +1481,64 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/installation/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InstallationSettingsList"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PatchSettingsRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InstallationSettingsList"];
+                    };
+                };
+            };
+        };
         trace?: never;
     };
 }
@@ -1479,12 +1553,62 @@ export interface components {
             scope: null | components["schemas"]["ScopeBody"];
             signInMethod: null | string;
         };
+        AuditIntegrity: {
+            /** Format: date-time */
+            checkedAt: null | string;
+            result: string;
+            /** Format: int64 */
+            firstBadSeq: null | number;
+            reason: null | string;
+        };
+        AuditLogEntry: {
+            /** Format: int64 */
+            seq: number;
+            /** Format: date-time */
+            occurredAt: string;
+            summary: string;
+            actorKind: string;
+            actorName: string;
+            action: string;
+            outcome: string;
+            /** Format: uuid */
+            actorId: null | string;
+            targetKind: null | string;
+            targetId: null | string;
+            targetName: null | string;
+            details: null | components["schemas"]["JsonElement"];
+            ip: null | string;
+            correlationId: null | string;
+            prevHash: string;
+            hash: string;
+        };
+        AuditLogItem: {
+            /** Format: int64 */
+            seq: number;
+            /** Format: date-time */
+            occurredAt: string;
+            summary: string;
+            actorKind: string;
+            actorName: string;
+            action: string;
+            outcome: string;
+        };
+        AuditLogPage: {
+            items: components["schemas"]["AuditLogItem"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int64 */
+            total: number;
+            totalIsEstimate: boolean;
+        };
         ChangeAssignmentRequest: {
             /** Format: uuid */
             roleId: null | string;
             scope: null | components["schemas"]["ScopeBody"];
             /** Format: int32 */
-            version: null | number | string;
+            version: null | number;
         };
         ChangePasswordRequest: {
             currentPassword: null | string;
@@ -1494,7 +1618,7 @@ export interface components {
             displayName: null | string;
             status: null | string;
             /** Format: int32 */
-            version: null | number | string;
+            version: null | number;
         };
         CodeRequest: {
             code: null | string;
@@ -1505,12 +1629,30 @@ export interface components {
             /** Format: uuid */
             roleId: null | string;
             /** Format: int32 */
-            expiresInDays: null | number | string;
+            expiresInDays: null | number;
         };
         EnrolmentResponse: {
             secret: string;
             otpauthUri: string;
         };
+        InstallationSettingItem: {
+            key: string;
+            value: null | components["schemas"]["JsonNode"];
+            default: null | components["schemas"]["JsonNode"];
+            /** Format: int32 */
+            version: number;
+            updatedBy: null | string;
+            /** Format: date-time */
+            updatedAt: null | string;
+            readOnly: boolean;
+        };
+        InstallationSettingsList: {
+            items: components["schemas"]["InstallationSettingItem"][];
+            nextCursor: null | string;
+            /** Format: int32 */
+            total: null | number;
+        };
+        JsonElement: unknown;
         JsonNode: unknown;
         NewPasswordRequest: {
             newPassword: null | string;
@@ -1519,7 +1661,7 @@ export interface components {
             key: null | string;
             value: null | components["schemas"]["JsonNode"];
             /** Format: int32 */
-            version: null | number | string;
+            version: null | number;
         };
         PatchSettingsRequest: {
             items: null | components["schemas"]["PatchSettingsItem"][];
@@ -1527,7 +1669,7 @@ export interface components {
         PutSettingRequest: {
             value: null | components["schemas"]["JsonNode"];
             /** Format: int32 */
-            version: null | number | string;
+            version: null | number;
         };
         RecoveryCodesResponse: {
             recoveryCodes: string[];
@@ -1540,7 +1682,7 @@ export interface components {
             description: null | string;
             permissionKeys: null | string[];
             /** Format: int32 */
-            version: null | number | string;
+            version: null | number;
         };
         ScopeBody: {
             modules: null | string[];
@@ -1557,7 +1699,7 @@ export interface components {
             /** Format: date-time */
             graceEndsOn: null | string;
             /** Format: int32 */
-            daysRemaining: null | number | string;
+            daysRemaining: null | number;
             readOnly: boolean;
             overMetrics: string[];
         };
@@ -1594,10 +1736,10 @@ export interface components {
             organisationName: string;
             timeZone: string;
             /** Format: int32 */
-            dashboardRefreshMinutes: number | string;
+            dashboardRefreshMinutes: number;
             aiEnabled: boolean;
             /** Format: int32 */
-            idleTimeoutMinutes: number | string;
+            idleTimeoutMinutes: number;
         };
         SessionTenant: {
             /** Format: uuid */
@@ -1619,7 +1761,24 @@ export interface components {
             kind: string;
             builtIn: boolean;
             /** Format: int32 */
-            recoveryCodesLeft: number | string;
+            recoveryCodesLeft: number;
+        };
+        SettingItem: {
+            key: string;
+            value: null | components["schemas"]["JsonNode"];
+            default: null | components["schemas"]["JsonNode"];
+            /** Format: int32 */
+            version: number;
+            /** Format: uuid */
+            updatedBy: null | string;
+            /** Format: date-time */
+            updatedAt: null | string;
+        };
+        SettingsList: {
+            items: components["schemas"]["SettingItem"][];
+            nextCursor: null | string;
+            /** Format: int32 */
+            total: null | number;
         };
         SignInNextResponse: {
             next: string;
@@ -1630,6 +1789,11 @@ export interface components {
         };
         UrlCheckRequest: {
             url: null | string;
+        };
+        UrlCheckResponse: {
+            reachable: boolean;
+            certificateTrusted: boolean;
+            detail: string;
         };
     };
     responses: never;

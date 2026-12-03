@@ -29,19 +29,26 @@ public sealed record PatchSettingsRequest(PatchSettingsItem[]? Items);
 
 public sealed record UrlCheckRequest(string? Url);
 
+/// <summary>One tenant setting as the API shows it (core.md §4.3): version 0 when never set.</summary>
+public sealed record SettingItem(string Key, JsonNode? Value, JsonNode? Default, int Version, Guid? UpdatedBy, DateTimeOffset? UpdatedAt);
+
+public sealed record SettingsList(IReadOnlyList<SettingItem> Items, string? NextCursor, int? Total);
+
+public sealed record UrlCheckResponse(bool Reachable, bool CertificateTrusted, string Detail);
+
 /// <summary>Tenant settings (core.md §4.3, §8.1), the Application URL (§9.8) and the IP allow list's lock-out rule (§9.3).</summary>
 public static class SettingsEndpoints
 {
     public static void Map(IEndpointRouteBuilder api)
     {
         var group = api.MapGroup("").WithTags("Settings");
-        group.MapGet("/settings", ListAsync).RequirePermission(CorePermissions.SettingsView);
-        group.MapGet("/settings/{key}", GetAsync).RequirePermission(CorePermissions.SettingsView);
+        group.MapGet("/settings", ListAsync).RequirePermission(CorePermissions.SettingsView).Produces<SettingsList>();
+        group.MapGet("/settings/{key}", GetAsync).RequirePermission(CorePermissions.SettingsView).Produces<SettingItem>();
         // Per item: each key's write permission, checked in the handler (§4.3).
-        group.MapPut("/settings/{key}", PutAsync).RequirePermission(CorePermissions.SettingsManage, CorePermissions.SecurityManage);
-        group.MapPatch("/settings", PatchAsync).RequirePermission(CorePermissions.SettingsManage, CorePermissions.SecurityManage);
+        group.MapPut("/settings/{key}", PutAsync).RequirePermission(CorePermissions.SettingsManage, CorePermissions.SecurityManage).Produces<SettingItem>();
+        group.MapPatch("/settings", PatchAsync).RequirePermission(CorePermissions.SettingsManage, CorePermissions.SecurityManage).Produces<SettingsList>();
         group.MapPost("/application-url/check", CheckUrlAsync).RequirePermission(CorePermissions.SettingsManage)
-            .NoAuditEntry("changes nothing (core.md 9.11)");
+            .NoAuditEntry("changes nothing (core.md 9.11)").Produces<UrlCheckResponse>();
         group.MapGet("/retention/partitions", () => Results.Ok(new { items = Array.Empty<object>(), nextCursor = (string?)null, total = 0 }))
             .RequirePermission(CorePermissions.SettingsView);
     }
@@ -69,15 +76,13 @@ public static class SettingsEndpoints
         return result;
     }
 
-    private static object Item(SettingDefinition definition, Stored? stored, TenantContext tenant) => new
-    {
-        key = definition.Key,
-        value = definition.Secret ? null : stored?.Value?.DeepClone() ?? DefaultOf(definition, tenant),
-        @default = definition.Secret ? null : DefaultOf(definition, tenant),
-        version = stored?.Version ?? 0,
-        updatedBy = stored?.UpdatedBy,
-        updatedAt = stored?.UpdatedAt,
-    };
+    private static SettingItem Item(SettingDefinition definition, Stored? stored, TenantContext tenant) => new(
+        definition.Key,
+        definition.Secret ? null : stored?.Value?.DeepClone() ?? DefaultOf(definition, tenant),
+        definition.Secret ? null : DefaultOf(definition, tenant),
+        stored?.Version ?? 0,
+        stored?.UpdatedBy,
+        stored?.UpdatedAt);
 
     private static async Task<IResult> ListAsync(HttpContext http, TenantSession session, SettingsRegistry registry, TenantContext tenant, CancellationToken ct)
     {
@@ -85,7 +90,7 @@ public static class SettingsEndpoints
         var stored = await StoredAsync(session, ct);
         var items = Visible(registry).Where(d => d.Key.StartsWith(prefix, StringComparison.Ordinal))
             .Select(d => Item(d, stored.GetValueOrDefault(d.Key), tenant)).ToList();
-        return Results.Ok(new { items, nextCursor = (string?)null, total = items.Count });
+        return Results.Ok(new SettingsList(items, null, items.Count));
     }
 
     private static IResult UnknownSetting(string key) => NotFound("not_found.setting", $"There is no setting {key}.");
@@ -304,7 +309,7 @@ public static class SettingsEndpoints
 
         var after = await StoredAsync(session, ct, [.. definitions.Select(d => d.Definition.Key)]);
         await session.CommitAsync(ct);
-        return Results.Ok(new { items = definitions.Select(d => Item(d.Definition, after.GetValueOrDefault(d.Definition.Key), tenant)) });
+        return Results.Ok(new SettingsList(definitions.Select(d => Item(d.Definition, after.GetValueOrDefault(d.Definition.Key), tenant)).ToList(), null, definitions.Count));
     }
 
     /// <summary>
@@ -327,12 +332,12 @@ public static class SettingsEndpoints
         }
         catch (SocketException)
         {
-            return Results.Ok(new { reachable = false, certificateTrusted = false, detail = $"The name {host} could not be found." });
+            return Results.Ok(new UrlCheckResponse(false, false, $"The name {host} could not be found."));
         }
 
         if (addresses.Any(IsLinkLocal))
         {
-            return Results.Ok(new { reachable = false, certificateTrusted = false, detail = "This address can't be checked from the server." });
+            return Results.Ok(new UrlCheckResponse(false, false, "This address can't be checked from the server."));
         }
 
         var trusted = false;
@@ -350,16 +355,11 @@ public static class SettingsEndpoints
             using var response = await client.GetAsync(new Uri(url + "/api/v1/health"), ct);
             var health = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
             var same = health.TryGetProperty("instanceId", out var id) && id.GetString() == PlatformServices.InstanceId.ToString();
-            return Results.Ok(new
-            {
-                reachable = same,
-                certificateTrusted = trusted,
-                detail = same ? "The console answers at this address." : "Another server answers at this address.",
-            });
+            return Results.Ok(new UrlCheckResponse(same, trusted, same ? "The console answers at this address." : "Another server answers at this address."));
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException)
         {
-            return Results.Ok(new { reachable = false, certificateTrusted = trusted, detail = "The server could not reach this address." });
+            return Results.Ok(new UrlCheckResponse(false, trusted, "The server could not reach this address."));
         }
     }
 

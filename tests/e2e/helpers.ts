@@ -1,6 +1,8 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page } from '@playwright/test';
 import { createHmac } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 /** RFC 6238 time-based one-time password (SHA-1, 6 digits, 30-second step), as the server checks it. */
 export function totp(secretBase32: string, at = Date.now()): { code: string; step: number } {
@@ -37,6 +39,8 @@ export async function freshCode(secret: string): Promise<string> {
 
 /** No serious or critical accessibility finding (06-QA-STRATEGY.md: WCAG 2.2 AA). */
 export async function expectAccessible(page: Page, what: string) {
+  // Measure what people see once things have settled: a dialog fading in has half-transparent colours for a few hundred milliseconds.
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity));
   // DS-CR-1 (docs/build-state.json): the design system's TooltipHost keeps an empty role="tooltip" element in the page, hidden only by
   // opacity, so axe reports aria-tooltip-name on it. That one element is left out until the design system fixes it; shown tooltips have
   // text, and everything else is checked.
@@ -54,4 +58,39 @@ export async function signIn(page: Page, email: string, password: string, secret
   await expect(page).toHaveURL(/\/login\/verify/);
   await page.getByLabel('Verification code').fill(await freshCode(secret));
   await page.getByRole('button', { name: 'Verify' }).click();
+}
+
+/** The built-in administrator's second-factor secret, shared by the spec files through the run's folder. */
+const secretFile = () => join(process.env.LEPIDE_E2E_DIR ?? '.', 'admin-secret.txt');
+
+export function savedAdminSecret(): string | null {
+  return existsSync(secretFile()) ? readFileSync(secretFile(), 'utf8').trim() : null;
+}
+
+export function saveAdminSecret(secret: string) {
+  writeFileSync(secretFile(), secret);
+}
+
+/** Signs the built-in administrator in, enrolling the second factor the first time in a run. */
+export async function signInAdmin(page: Page, email: string, password: string) {
+  const secret = savedAdminSecret();
+  if (secret) {
+    await signIn(page, email, password, secret);
+    await expect(page).toHaveURL(/\/$/);
+    return;
+  }
+
+  await page.goto('/login');
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: /sign in/i }).click();
+  await expect(page).toHaveURL(/\/login\/enrol/);
+  const key = (await page.locator('code').first().innerText()).replace(/\s/g, '');
+  await page.getByRole('button', { name: 'Next' }).click();
+  await page.getByLabel('Verification code').fill(await freshCode(key));
+  await page.getByRole('button', { name: 'Next' }).click();
+  await page.getByText('I have saved my recovery codes').click();
+  saveAdminSecret(key);
+  await page.getByRole('button', { name: 'Continue to the console' }).click();
+  await expect(page).toHaveURL(/\/$/);
 }

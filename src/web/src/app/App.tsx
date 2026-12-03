@@ -8,6 +8,10 @@ import { LoginPage } from '../modules/core/login/LoginPage';
 import { PasswordPage } from '../modules/core/login/PasswordPage';
 import { VerifyPage } from '../modules/core/login/VerifyPage';
 import { HomePage } from '../modules/core/home/HomePage';
+import { ApplicationUrlPage } from '../modules/core/settings/ApplicationUrlPage';
+import { GeneralSettingsPage } from '../modules/core/settings/GeneralSettingsPage';
+import { LogsPage } from '../modules/core/settings/LogsPage';
+import { SettingsIndex } from '../shared/settings-layout/SettingsLayout';
 import { ConsoleShell } from './shell/ConsoleShell';
 
 /** The router's link for the design system's internal navigation (breadcrumbs, section navigation). */
@@ -25,6 +29,10 @@ export const routes: RouteObject[] = [
     element: <ConsoleShell />,
     children: [
       { path: '/', element: <HomePage /> },
+      { path: '/settings', element: <SettingsIndex /> },
+      { path: '/settings/general', element: <GeneralSettingsPage /> },
+      { path: '/settings/logs', element: <LogsPage /> },
+      { path: '/settings/application-url', element: <ApplicationUrlPage /> },
       { path: '*', element: <EmptyState title="Page not found" message="Check the address, or go back to Home." /> },
     ],
   },

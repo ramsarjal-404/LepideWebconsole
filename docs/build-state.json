@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-02",
+  "updatedAt": "2026-12-03",
   "currentMilestone": "M1",
   "milestones": {
     "M0": {
@@ -22,12 +22,13 @@
         "jobs: IJobScheduler (idempotent enqueue, schedules), job engine (SKIP LOCKED take, 5-minute lease renewed each minute, retries after 1/5/15 minutes, time limit, cancellation at progress writes), schedule evaluation with Cronos (a missed run runs once), outbox dispatcher (per-handler deliveries, back-off over about 24 hours, dead-lettering with core.event.dead_lettered.v1, event inbox), one host loop over all tenants with a shared pool of 4 and a fairness cap; GET /jobs, GET /jobs/{id}, POST /jobs/{id}/cancel; Core jobs sessions/jobs cleanup, secrets sweep, audit log verify/anchor/prune with their schedules; GET /audit-log/integrity; chain_broken event and verification_failed entry; Testing hooks advance-time and run-job (TC-CORE-18 rest, 30, 46, 49, 63, 64)",
         "licence: Ed25519 signed licence files (RFC 8785 of the document), verification (signature and key, schema, kind, deployment, installation, tenant, start date, serial), status by date, IEntitlements (IsLicensed, GetState, CheckCanAdd) cached per tenant for 5 minutes, module gate for jobs and handlers, module endpoints refused with forbidden.licence, read-only mode with AllowedWhenReadOnly, GET /licence, POST /licence/activate (offline file; online answers 503 until A-03), POST /licence/refresh, GET /licence/usage, core.licence.check and core.licence.meter jobs, Testing entitlements hook; Lepide.LicenceIssuer; tests/fixtures/licences/development.lic (no modules at M1) activated by Lepide.Admin for every tenant a development build creates (TC-CORE-26, 27, 28 part, 43, 45, 62)",
         "audit log and hosting: GET /audit-log (paged, date range required up to 366 days, filters, sort) and GET /audit-log/{seq}; core.tenant.created written by Lepide.Admin on the keyed chain; TC-CORE-24 over every changing endpoint from the route table, with the exemption list checked; HTTPS-only listening with a self-signed certificate kept in the keys folder (password protected with DPAPI); the deploy smoke test checks HTTPS, no plain HTTP and no API description; the API description is served only in Development and Testing (closes M0-R7, M0-R13)",
-        "web, part 1: API client generated from the OpenAPI document (openapi-typescript, openapi-fetch; /session and sign-in responses typed), session loading and expiry, router; sign-in pages /login (SignIn unchanged, six slides), /login/verify, /login/enrol (QR code, setup key, recovery codes), /login/password, /login/help; console shell (sidebar, account menu with theme and sign-out); Home (greeting, module tiles, empty state at M1); Playwright suite against a real server over a throwaway installation with axe on every page (TC-LOGIN-01, 02, 03, 04, 05, 07, 08, 10, 11, 12, 15, 16; TC-HOME-01, 02, 03, 04, 05, 11, 12)"
+        "web, part 1: API client generated from the OpenAPI document (openapi-typescript, openapi-fetch; /session and sign-in responses typed), session loading and expiry, router; sign-in pages /login (SignIn unchanged, six slides), /login/verify, /login/enrol (QR code, setup key, recovery codes), /login/password, /login/help; console shell (sidebar, account menu with theme and sign-out); Home (greeting, module tiles, empty state at M1); Playwright suite against a real server over a throwaway installation with axe on every page (TC-LOGIN-01, 02, 03, 04, 05, 07, 08, 10, 11, 12, 15, 16; TC-HOME-01, 02, 03, 04, 05, 11, 12)",
+        "web, part 2a: settings frame (SectionNav from core.md 8.3 by permission and deployment; /settings opens the first visible section; no-access state; leave-without-saving guard), General settings (organisation name, IP allow list dialog, time zone, two retention periods with the shorten confirmation, the two logging cards), Application URL (rules, reachability check, save anyway), Logs (server-paged audit log, date range in the tenant zone, searches, sort, pager, entry drawer with seconds, integrity banner); toTenantTime and tenant date ranges; installation settings API GET/PATCH /installation/settings (primary tenant only; tenant audit first, then the control plane); typed responses for settings, installation settings, audit log and integrity (TC-CORE-53; TC-SETTINGS-GENERAL-01, 02, 03, 04, 08, 09, 10, 11; TC-SETTINGS-APPLICATION-URL-01, 02, 03, 05, 10)"
       ],
       "slicesPlanned": [
         "access, carried: POST /role-assignments for directory users and groups and GET /directory-search (need core.identities, M2); TC-CORE-12 and 15(c) for groups (M2); approver cooling-off facts approver_since and core.user.approver_changed.v1 (need the action framework's approving permissions, M8; created_at, created_by and last_admin_reset_at are already recorded); core.actions.new_approver_wait_hours: a lowered value applies only after the old wait has passed, and lowering publishes core.user.approver_changed.v1 (M8, with its only reader, the action framework)",
         "carried from the licence slice: IOutboundDestinationGuard (TC-CORE-51); TC-CORE-31 (fairness across tenants and suspension, measured); the start-up reconciler that appends core.licence.activation_failed for an activation entry with no licences row (9.11); licence notifications at 30, 14, 7, 3, 1 days (notification service, M2); a module endpoint refused with forbidden.licence is wired but has no endpoint to test until M3",
-        "web, part 2: Settings section navigation and the screens General settings, Role management (members, roles, API keys), Logs (platform audit log), Application URL; account menu Change password and Recovery codes dialogs; licence and read-only banners; toTenantTime; design-conformance screenshots (light, dark, high contrast at 1440, 860, 620; TC-LOGIN-18); TC-LOGIN-06 and 09 (need advance-time from a pre-sign-in page), TC-HOME-09, 10",
+        "web, part 2b: Role management (members, add local user, change role, reset, disable, remove; roles with the permission picker; API keys with create, rotate, revoke) and its typed responses; account menu Change password and Recovery codes dialogs; licence and read-only banners; design-conformance screenshots (light, dark, high contrast at 1440, 860, 620; TC-LOGIN-18); TC-LOGIN-06 and 09, TC-HOME-09, 10; the installation-settings start-up reconciler (9.11)",
         "GT-10 tenant isolation suite; M1 exit test; independent review; M1 report"
       ],
       "decisionsSoFar": [
@@ -68,21 +69,26 @@
         "D-M1-35: the end-to-end suite is its own npm package in tests/e2e (Playwright 1.65.2, @axe-core/playwright 4.14.1); its global set-up makes a throwaway installation with Lepide.Admin init (new --server-json option; the server reads LEPIDE_CONFIG) and starts the real server over HTTPS in the Testing configuration",
         "D-M1-36: the design specification's shell sample names the brand link 'Lepide home' and the account button 'Account', which fail WCAG 2.5.3 (label in name) under axe; the shell gives them no aria-label, so each is named by its visible text",
         "D-M1-37: the password step's help text shows the default minimum ('At least 12 characters.') because the configured minimum is not readable before sign-in; the server enforces the configured value and its message appears on the field",
-        "D-M1-38: the account menu shows name, login, role chip, a theme Dropdown and Sign out at this slice; Change password and Recovery codes (core.md 9.9) arrive with web part 2"
+        "D-M1-38: the account menu shows name, login, role chip, a theme Dropdown and Sign out at this slice; Change password and Recovery codes (core.md 9.9) arrive with web part 2",
+        "D-M1-39: the server's JSON number handling is strict: numbers written as strings are refused (the web defaults accepted them, and the OpenAPI document then typed every integer as number or string)",
+        "D-M1-40: time-zone options map names browsers still list but IANA has replaced to the current ones (Asia/Calcutta to Asia/Kolkata and ten others), and always include the saved zone",
+        "D-M1-41: General settings has no footer card of its own in the design system, so Save settings sits in the footer of a last, empty SetCard (the page's one primary)",
+        "D-M1-42: the accessibility check waits for running animations to finish before measuring, so a dialog is checked as people see it once it has faded in (it failed colour contrast mid-fade)",
+        "D-M1-43: the end-to-end spec files run in a fixed order (01-, 02-) and share the built-in administrator's second-factor secret through the run's own folder; each file signs in once and reuses the page"
       ]
     }
   },
   "lastGate": {
     "command": "build.ps1 ci",
-    "date": "2026-12-02",
+    "date": "2026-12-03",
     "result": "passed",
     "counts": {
       "unitServer": 48,
-      "unitWeb": 33,
+      "unitWeb": 50,
       "architecture": 20,
-      "integration": 107,
+      "integration": 111,
       "contract": 1,
-      "e2e": 8
+      "e2e": 14
     },
     "skipped": []
   },
@@ -175,6 +181,20 @@
       "summary": "Web: the step pages' illustration did not draw (mountLoginArt was given the panel instead of the page)",
       "fixedIn": "M1 web part 1",
       "evidence": "screenshot of /login/help before and after; the art now has six slide buttons"
+    },
+    {
+      "id": "M1-D10",
+      "severity": 3,
+      "summary": "General settings: the two number fields of the logging cards had no accessible name (axe 'label', critical)",
+      "fixedIn": "M1 web part 2a",
+      "evidence": "tests/e2e/02-settings.spec.ts failed on /settings/general before the row titles became labels"
+    },
+    {
+      "id": "M1-D11",
+      "severity": 3,
+      "summary": "Time-zone list offered superseded names (Asia/Calcutta) and could miss the saved zone",
+      "fixedIn": "M1 web part 2a",
+      "evidence": "src/web/src/modules/core/settings/settings.test.tsx failed before the mapping"
     }
   ]
 }

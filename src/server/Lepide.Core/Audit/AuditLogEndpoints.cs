@@ -11,6 +11,13 @@ using static Lepide.Core.Access.AccessData;
 
 namespace Lepide.Core.Audit;
 
+public sealed record AuditLogItem(long Seq, DateTimeOffset OccurredAt, string Summary, string ActorKind, string ActorName, string Action, string Outcome);
+
+public sealed record AuditLogPage(IReadOnlyList<AuditLogItem> Items, int Page, int PageSize, long Total, bool TotalIsEstimate);
+
+public sealed record AuditLogEntry(long Seq, DateTimeOffset OccurredAt, string Summary, string ActorKind, string ActorName, string Action, string Outcome,
+    Guid? ActorId, string? TargetKind, string? TargetId, string? TargetName, JsonElement? Details, string? Ip, string? CorrelationId, string PrevHash, string Hash);
+
 /// <summary>The platform audit log (core.md §4.5, §9.4): a data list paged on the server, and one entry in full.</summary>
 public static class AuditLogEndpoints
 {
@@ -30,8 +37,8 @@ public static class AuditLogEndpoints
     public static void Map(IEndpointRouteBuilder api)
     {
         var group = api.MapGroup("/audit-log").WithTags("Audit log");
-        group.MapGet("", ListAsync).RequirePermission(CorePermissions.AuditLogView);
-        group.MapGet("/{seq:long}", GetAsync).RequirePermission(CorePermissions.AuditLogView);
+        group.MapGet("", ListAsync).RequirePermission(CorePermissions.AuditLogView).Produces<AuditLogPage>();
+        group.MapGet("/{seq:long}", GetAsync).RequirePermission(CorePermissions.AuditLogView).Produces<AuditLogEntry>();
     }
 
     private static IResult BadRequest(string code, string detail) => ApiProblem.Create(StatusCodes.Status400BadRequest, code, "Bad request", detail);
@@ -135,7 +142,7 @@ public static class AuditLogEndpoints
         }
 
         var total = await session.ScalarAsync<long>($"select count(*) from core.audit_log{where}", ct, [.. values]);
-        var items = new List<object>();
+        var items = new List<AuditLogItem>();
         await using (var command = await session.CommandAsync(
             $"select seq, occurred_at, summary, actor_kind, actor_name, action, outcome from core.audit_log{where} order by {order} limit {pageSize} offset {(page - 1) * pageSize}",
             ct, [.. values]))
@@ -143,20 +150,12 @@ public static class AuditLogEndpoints
         {
             while (await reader.ReadAsync(ct))
             {
-                items.Add(new
-                {
-                    seq = reader.GetInt64(0),
-                    occurredAt = reader.GetFieldValue<DateTimeOffset>(1),
-                    summary = reader.GetString(2),
-                    actorKind = reader.GetString(3),
-                    actorName = reader.GetString(4),
-                    action = reader.GetString(5),
-                    outcome = reader.GetString(6),
-                });
+                items.Add(new AuditLogItem(reader.GetInt64(0), reader.GetFieldValue<DateTimeOffset>(1), reader.GetString(2), reader.GetString(3), reader.GetString(4),
+                    reader.GetString(5), reader.GetString(6)));
             }
         }
 
-        return Results.Ok(new { items, page, pageSize, total, totalIsEstimate = false });
+        return Results.Ok(new AuditLogPage(items, page, pageSize, total, false));
     }
 
     private static async Task<IResult> GetAsync(long seq, TenantSession session, CancellationToken ct)
@@ -172,24 +171,10 @@ public static class AuditLogEndpoints
             return NotFound("not_found.audit_entry", "There is no such entry in the audit log.");
         }
 
-        return Results.Ok(new
-        {
-            seq = reader.GetInt64(0),
-            occurredAt = reader.GetFieldValue<DateTimeOffset>(1),
-            summary = reader.GetString(2),
-            actorKind = reader.GetString(3),
-            actorName = reader.GetString(4),
-            action = reader.GetString(5),
-            outcome = reader.GetString(6),
-            actorId = reader.IsDBNull(7) ? (Guid?)null : reader.GetGuid(7),
-            targetKind = reader.IsDBNull(8) ? null : reader.GetString(8),
-            targetId = reader.IsDBNull(9) ? null : reader.GetString(9),
-            targetName = reader.IsDBNull(10) ? null : reader.GetString(10),
-            details = reader.IsDBNull(11) ? (JsonElement?)null : JsonDocument.Parse(reader.GetString(11)).RootElement.Clone(),
-            ip = reader.IsDBNull(12) ? null : reader.GetString(12),
-            correlationId = reader.IsDBNull(13) ? null : reader.GetString(13),
-            prevHash = Convert.ToHexStringLower((byte[])reader[14]),
-            hash = Convert.ToHexStringLower((byte[])reader[15]),
-        });
+        return Results.Ok(new AuditLogEntry(reader.GetInt64(0), reader.GetFieldValue<DateTimeOffset>(1), reader.GetString(2), reader.GetString(3), reader.GetString(4),
+            reader.GetString(5), reader.GetString(6), reader.IsDBNull(7) ? null : reader.GetGuid(7), reader.IsDBNull(8) ? null : reader.GetString(8),
+            reader.IsDBNull(9) ? null : reader.GetString(9), reader.IsDBNull(10) ? null : reader.GetString(10),
+            reader.IsDBNull(11) ? null : JsonDocument.Parse(reader.GetString(11)).RootElement.Clone(), reader.IsDBNull(12) ? null : reader.GetString(12),
+            reader.IsDBNull(13) ? null : reader.GetString(13), Convert.ToHexStringLower((byte[])reader[14]), Convert.ToHexStringLower((byte[])reader[15])));
     }
 }

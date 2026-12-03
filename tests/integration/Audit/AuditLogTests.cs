@@ -192,6 +192,12 @@ public sealed class AuditLogTests(ServerFixture server) : IClassFixture<ServerFi
         await Expect("PATCH /api/v1/settings", () => admin.SendAsync(HttpMethod.Patch, "/api/v1/settings",
             new { items = new[] { new { key = "core.retention.expired_sessions_days", value = 21, version = sessions.GetProperty("version").GetInt32() } } }));
 
+        // Installation settings (primary tenant).
+        var installation = await admin.JsonAsync(HttpMethod.Get, "/api/v1/installation/settings");
+        var retention = installation.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("key").GetString() == "installation.logging.retention_days");
+        await Expect("PATCH /api/v1/installation/settings", () => admin.SendAsync(HttpMethod.Patch, "/api/v1/installation/settings",
+            new { items = new[] { new { key = "installation.logging.retention_days", value = 45, version = retention.GetProperty("version").GetInt32() } } }));
+
         // Jobs: cancel a queued cancellable job of the admin's.
         Guid jobId;
         var engine = server.Factory.Services.GetRequiredService<JobEngine>();

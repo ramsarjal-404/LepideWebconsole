@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { adminEmail, adminPassword } from './setup';
-import { expectAccessible, freshCode, signIn } from './helpers';
+import { expectAccessible, freshCode, saveAdminSecret, signIn } from './helpers';
 
 /**
  * login.md §6 and home.md §6 (M1 cases), through the real pages against a real server. One story, in order: the built-in
@@ -65,6 +65,7 @@ test('first sign-in enrols a second factor; TC-LOGIN-03 Continue needs the box t
   const enrolled = await enrol(page);
   secret = enrolled.secret;
   recoveryCodes = enrolled.codes;
+  saveAdminSecret(secret);
 
   await page.getByRole('button', { name: 'Continue to the console' }).click();
   await expect(page.getByText('Save your recovery codes and tick the box to continue.')).toBeVisible();

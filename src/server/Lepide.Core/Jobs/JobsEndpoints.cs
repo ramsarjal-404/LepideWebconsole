@@ -15,6 +15,8 @@ using static Lepide.Core.Access.AccessData;
 
 namespace Lepide.Core.Jobs;
 
+public sealed record AuditIntegrity(DateTimeOffset? CheckedAt, string Result, long? FirstBadSeq, string? Reason);
+
 /// <summary>Jobs (core.md §4.5) and the audit log's integrity result (§4.5, §9.4).</summary>
 public static class JobsEndpoints
 {
@@ -26,7 +28,7 @@ public static class JobsEndpoints
         jobs.MapGet("/{id:guid}", GetAsync).RequirePermission(CorePermissions.JobsView, CorePermissions.JobsManage);
         jobs.MapPost("/{id:guid}/cancel", CancelAsync).RequirePermission(CorePermissions.JobsView, CorePermissions.JobsManage).AllowedWhenReadOnly();
 
-        api.MapGet("/audit-log/integrity", IntegrityAsync).RequirePermission(CorePermissions.AuditLogView).WithTags("Audit log");
+        api.MapGet("/audit-log/integrity", IntegrityAsync).RequirePermission(CorePermissions.AuditLogView).WithTags("Audit log").Produces<AuditIntegrity>();
     }
 
     private const string JobSelect = """
@@ -149,7 +151,7 @@ public static class JobsEndpoints
         await using var connection = await database.OpenAsync(ct);
         var last = await AuditVerifier.LastResultAsync(connection, ct);
         return Results.Ok(last is null
-            ? new { checkedAt = (DateTimeOffset?)null, result = "never_run", firstBadSeq = (long?)null, reason = (string?)null }
-            : new { checkedAt = (DateTimeOffset?)last.CheckedAt, result = last.Result, firstBadSeq = last.FirstBadSeq, reason = last.Reason });
+            ? new AuditIntegrity(null, "never_run", null, null)
+            : new AuditIntegrity(last.CheckedAt, last.Result, last.FirstBadSeq, last.Reason));
     }
 }
