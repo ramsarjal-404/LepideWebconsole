@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Security.Cryptography;
 using System.Text;
 using Lepide.Infrastructure.Security;
@@ -11,14 +12,14 @@ public static class PasswordPolicy
 {
     // A-CORE-12: the full breached-password list (about 100,000 entries) waits for its licence review. Until then this short list of the
     // most common passwords is shipped; the check is the same.
-    private static readonly HashSet<string> Breached = new(StringComparer.Ordinal)
+    private static readonly FrozenSet<string> Breached = new[]
     {
         "123456789012", "1234567890123", "password1234", "passwordpassword", "qwertyuiopas", "qwerty123456", "123456123456",
         "111111111111", "000000000000", "abc123abc123", "iloveyou1234", "welcome12345", "letmein12345", "administrator",
         "administrator1", "changeme1234", "password12345", "p@ssw0rd1234", "summer2026!!", "winter2026!!", "qwertyqwerty",
         "1q2w3e4r5t6y", "zaq12wsxcde3", "trustno1trustno1", "football1234", "baseball1234", "monkey123456", "dragon123456",
         "sunshine1234", "princess1234", "superman1234", "michael12345", "shadow123456", "master123456", "correcthorsebatterystaple",
-    };
+    }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>The message to show, or null when the new password is acceptable.</summary>
     public static string? Check(string newPassword, int minLength, string login, Func<string, bool>? equalsCurrent = null)

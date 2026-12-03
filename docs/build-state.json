@@ -24,8 +24,10 @@
         "audit log and hosting: GET /audit-log (paged, date range required up to 366 days, filters, sort) and GET /audit-log/{seq}; core.tenant.created written by Lepide.Admin on the keyed chain; TC-CORE-24 over every changing endpoint from the route table, with the exemption list checked; HTTPS-only listening with a self-signed certificate kept in the keys folder (password protected with DPAPI); the deploy smoke test checks HTTPS, no plain HTTP and no API description; the API description is served only in Development and Testing (closes M0-R7, M0-R13)",
         "web, part 1: API client generated from the OpenAPI document (openapi-typescript, openapi-fetch; /session and sign-in responses typed), session loading and expiry, router; sign-in pages /login (SignIn unchanged, six slides), /login/verify, /login/enrol (QR code, setup key, recovery codes), /login/password, /login/help; console shell (sidebar, account menu with theme and sign-out); Home (greeting, module tiles, empty state at M1); Playwright suite against a real server over a throwaway installation with axe on every page (TC-LOGIN-01, 02, 03, 04, 05, 07, 08, 10, 11, 12, 15, 16; TC-HOME-01, 02, 03, 04, 05, 11, 12)",
         "web, part 2a: settings frame (SectionNav from core.md 8.3 by permission and deployment; /settings opens the first visible section; no-access state; leave-without-saving guard), General settings (organisation name, IP allow list dialog, time zone, two retention periods with the shorten confirmation, the two logging cards), Application URL (rules, reachability check, save anyway), Logs (server-paged audit log, date range in the tenant zone, searches, sort, pager, entry drawer with seconds, integrity banner); toTenantTime and tenant date ranges; installation settings API GET/PATCH /installation/settings (primary tenant only; tenant audit first, then the control plane); typed responses for settings, installation settings, audit log and integrity (TC-CORE-53; TC-SETTINGS-GENERAL-01, 02, 03, 04, 08, 09, 10, 11; TC-SETTINGS-APPLICATION-URL-01, 02, 03, 05, 10)",
-        "web, part 2b: Settings › Role management with three tabs. Members: server-paged list with sort, type and role filters, multi-select, a row menu whose disabled items give their reason, Add local user with an Idempotency-Key and the one-time temporary password, Change role, Reset password, Reset two-factor authentication, Unlock, Disable/Enable, and Remove (single and bulk). Roles: a configuration list with Add/Edit/View role and the per-module permission picker, where permissions the caller doesn't hold can't be ticked. API keys: create (key shown once), rotate and revoke. Server responses are typed records with .Produces<T>. Unit tests TC-SETTINGS-ROLE-MANAGEMENT-02/04/07/12/13/21; end-to-end tests TC-01/04/06/08/09/11/26 with axe checks",
-        "web, part 2c: account menu Change password (local users; POST /auth/password, other sessions end) and Recovery codes (current code, then ten new codes shown once with copy and download); licence banners (expiring and over-limit for core.licence.view, grace and expired for everyone); installation-settings start-up reconciler (TC-CORE-34 second half); end-to-end TC-LOGIN-06, TC-LOGIN-09 (clock hook), TC-HOME-09, TC-HOME-10 and the account dialogs"
+        "web, part 2b: Settings â€º Role management with three tabs. Members: server-paged list with sort, type and role filters, multi-select, a row menu whose disabled items give their reason, Add local user with an Idempotency-Key and the one-time temporary password, Change role, Reset password, Reset two-factor authentication, Unlock, Disable/Enable, and Remove (single and bulk). Roles: a configuration list with Add/Edit/View role and the per-module permission picker, where permissions the caller doesn't hold can't be ticked. API keys: create (key shown once), rotate and revoke. Server responses are typed records with .Produces<T>. Unit tests TC-SETTINGS-ROLE-MANAGEMENT-02/04/07/12/13/21; end-to-end tests TC-01/04/06/08/09/11/26 with axe checks",
+        "web, part 2c: account menu Change password (local users; POST /auth/password, other sessions end) and Recovery codes (current code, then ten new codes shown once with copy and download); licence banners (expiring and over-limit for core.licence.view, grace and expired for everyone); installation-settings start-up reconciler (TC-CORE-34 second half); end-to-end TC-LOGIN-06, TC-LOGIN-09 (clock hook), TC-HOME-09, TC-HOME-10 and the account dialogs",
+        "GT-10 tenant isolation: architecture check that server state outliving a request is keyed by tenant or listed with its reason (SharedStateTests); integration checks that tenant A's session cookie and API key get 401 on tenant B's host on every non-anonymous endpoint, and that as A's Platform administrator every endpoint, called also with B's user, role, key and assignment IDs, shows none of B's markers in bodies, headers or log lines, answers B's IDs exactly as an ID that exists nowhere, and leaves B's objects unchanged (IsolationTests)",
+        "M1 exit: 05-m1-exit.spec.ts (a new Auditor is added in Role management, replaces the temporary password, enrols an authenticator, signs out and signs in with the second factor; sees Role management read-only with no actions while the administrator has them, and the server refuses the change with forbidden.permission; the audit-log verify job succeeds, integrity is ok, the Logs page shows no warning and holds the new user's entry). Stack §7 rule for tenant-bound connections now checked (TenantConnectionTests)"
       ],
       "slicesPlanned": [
         "access, carried: POST /role-assignments for directory users and groups and GET /directory-search (need core.identities, M2); TC-CORE-12 and 15(c) for groups (M2); approver cooling-off facts approver_since and core.user.approver_changed.v1 (need the action framework's approving permissions, M8; created_at, created_by and last_admin_reset_at are already recorded); core.actions.new_approver_wait_hours: a lowered value applies only after the old wait has passed, and lowering publishes core.user.approver_changed.v1 (M8, with its only reader, the action framework)",
@@ -82,10 +84,24 @@
         "D-M1-46: fmtDate takes a Date, so tenant dates go through toTenantDate (a local Date carrying the tenant's wall-clock fields); fmtDateTime keeps taking toTenantTime's text",
         "D-M1-47: header actions of Role management live on the page and the tab bodies get open/close props; the Remove members button is enabled by a count of removable selected rows that the Members tab reports",
         "D-M1-48: the licence banners have no 'Open licence management' action until that screen exists (M11); the read-only banner reuses the server's forbidden.licence_expired text; over-limit metrics are shown as the server words them",
-        "D-M1-49: end-to-end cases that move the server clock run in the last spec file (05-clock), each from its own documentation address (X-Test-Remote-Address), because one-time codes worked out from real time stop matching once the clock moves",
+        "D-M1-49: end-to-end cases that move the server clock run in the last spec file (06-clock), each from its own documentation address (X-Test-Remote-Address), because one-time codes worked out from real time stop matching once the clock moves",
         "D-M1-50: at M1 no module is built, so Home has no tiles; TC-HOME-09 walks the whole page (sidebar and content) in document order, and the tiles join the walk when the first module exists (re-checked at M3)",
-        "D-M1-51: the installation-settings reconciler records a gap once: it skips a key whose newest update entry is already followed by an update_failed entry for that key"
-      ]
+        "D-M1-51: the installation-settings reconciler records a gap once: it skips a key whose newest update entry is already followed by an update_failed entry for that key",
+        "D-M1-52: the breached-password list is a FrozenSet (immutable after start-up) rather than an allow-listed static HashSet, so GT-10 check 3 needs no exception for it",
+        "D-M1-53: the GT-10 data walk leaves out A's own sign-in steps (/auth/*: a wrong code counts towards A's lock-out, sign-out ends the walk) and the Testing hooks; both are covered by the wrong-host checks",
+        "D-M1-54: the stack §7 rule 'code cannot open a tenant database without a TenantContext' is checked by TenantConnectionTests: modules and the host may not depend on NpgsqlDataSource(Builder), NpgsqlConnectionStringBuilder or TenantDataSources, nor construct NpgsqlConnection or call ServerConfiguration's *ConnectionString methods (Mono.Cecil IL scan). Installation-wide jobs reach each tenant through a scope with TenantContext.Set and ITenantDatabase",
+        "D-M1-55: an Auditor holds every *.view permission, so the M1 exit test shows the role difference as read-only pages (no add, select or row actions) plus the server's forbidden.permission, not as hidden pages",
+        "D-M1-56: the clock spec moved to 06-clock so the M1 exit spec (05) runs before the server clock is advanced"
+      ],
+      "ruleRedDemonstrations": {
+        "date": "2026-12-03",
+        "method": "temporary endpoints in Lepide.Core (never committed), then removed",
+        "endpointAccess": "GET /rule-break/no-access: EndpointAccessRuleTests failed 'Endpoints without exactly one access declaration: /api/v1/rule-break/no-access'; AuthorisationMatrixTests.Every_api_endpoint_declares_exactly_one_kind_of_access failed",
+        "auditEntry": "POST /rule-break/no-audit (permission, no entry): TC-CORE-24 failed 'No recipe in TC-CORE-24 for: POST /api/v1/rule-break/no-audit'; calling it as an administrator returned 500 server.audit_entry_missing from the run-time filter",
+        "openApi": "contract OpenApiDocumentTests.Committed_document_matches_running_server failed",
+        "tenantConnection": "TenantConnectionTests failed on real code (M1-D14) before its fix",
+        "moduleBoundaryAndStyle": "demonstrated red at M0 (see M0-REPORT.md)"
+      }
     }
   },
   "lastGate": {
@@ -226,6 +242,26 @@
       "summary": "End-to-end sign-in helper read the enrolment key before the page showed it (empty key, intermittent failure)",
       "fixedIn": "M1 web part 2b",
       "evidence": "03-role-management.spec.ts run alone failed in signInAdmin (totp on an empty secret) before the wait"
+    },
+    {
+      "id": "M1-D14",
+      "severity": 3,
+      "summary": "AuditLogAnchorJob and ApplicationUrlReconciler opened tenant databases straight from TenantDataSources, bypassing the TenantContext-bound ITenantDatabase (stack §7); no automatic check existed",
+      "fixedIn": "M1 exit",
+      "evidence": "TenantConnectionTests failed first: 'Lepide.Core can make connections or data sources: Lepide.Core.Settings.ApplicationUrlReconciler, Lepide.Core.Jobs.AuditLogAnchorJob'; after the change architecture 30/30 and ApplicationUrl/AuditChain/AuditJobs integration 9/9 pass"
+    },
+    {
+      "id": "M1-D15",
+      "severity": 4,
+      "summary": "Static mutable HashSet for the breached-password list (GT-10 check 3)",
+      "fixedIn": "M1 GT-10",
+      "evidence": "SharedStateTests failed first: 'Not made through TenantCacheFactory and not listed: Lepide.Core.Auth.PasswordPolicy.Breached'; now a FrozenSet"
+    }
+  ],
+  "observations": [
+    {
+      "date": "2026-12-03",
+      "summary": "One full pipeline run failed integration with an Npgsql connect timeout while a ServerFixture provisioned tenants (AuditChainTests fixture, 6 tests not run); the class passed alone, the full stage passed 115/115 on rerun, and pg_stat_activity stayed at 6-15 of 100 connections during the run. Treated as host load; watch for recurrence"
     }
   ]
 }

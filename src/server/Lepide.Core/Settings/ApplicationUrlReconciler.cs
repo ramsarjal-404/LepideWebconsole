@@ -1,5 +1,6 @@
 using Lepide.Infrastructure.Api;
 using Lepide.Infrastructure.Tenancy;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -10,7 +11,7 @@ namespace Lepide.Core.Settings;
 /// The start-up reconciler of core.md §9.11 for <c>PUT /settings/core.application_url</c>: makes <c>tenant_hosts.is_primary</c> follow each
 /// tenant's <c>core.application_url</c>, adding the host when it is missing and leaving every other alias in place.
 /// </summary>
-public sealed class ApplicationUrlReconciler(ControlPlane controlPlane, TenantDataSources sources, TenantRegistry registry,
+public sealed class ApplicationUrlReconciler(ControlPlane controlPlane, IServiceScopeFactory scopes, TenantRegistry registry,
     ILogger<ApplicationUrlReconciler> logger) : IHostedService
 {
     /// <summary>A repair, never a gate: if the control plane cannot be read, the server still starts and the failure is logged.</summary>
@@ -39,7 +40,10 @@ public sealed class ApplicationUrlReconciler(ControlPlane controlPlane, TenantDa
 
             try
             {
-                await using var connection = await sources.For(tenant).OpenConnectionAsync(ct);
+                // The tenant's database is reached through its own TenantContext, as a request of that tenant would reach it.
+                await using var scope = scopes.CreateAsyncScope();
+                scope.ServiceProvider.GetRequiredService<TenantContext>().Set(tenant);
+                await using var connection = await scope.ServiceProvider.GetRequiredService<ITenantDatabase>().OpenAsync(ct);
                 await using var command = new NpgsqlCommand("select value #>> '{}' from core.settings where key = 'core.application_url'", connection);
                 if (ApplicationUrl.Normalise(await command.ExecuteScalarAsync(ct) as string) is not { } url)
                 {

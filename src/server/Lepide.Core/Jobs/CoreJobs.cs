@@ -5,6 +5,7 @@ using Lepide.Core.Settings;
 using Lepide.Infrastructure.Audit;
 using Lepide.Infrastructure.Data;
 using Lepide.Infrastructure.Tenancy;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace Lepide.Core.Jobs;
@@ -62,7 +63,7 @@ public sealed class AuditLogVerifyJob(TenantContext tenant, ITenantDatabase data
 }
 
 /// <summary>Hourly, in the primary tenant: copies every active tenant's newest unanchored ok checkpoint out of the tenant database (§7).</summary>
-public sealed class AuditLogAnchorJob(ControlPlane controlPlane, TenantDataSources sources, AuditVerifier verifier) : IJobHandler
+public sealed class AuditLogAnchorJob(ControlPlane controlPlane, IServiceScopeFactory scopes, AuditVerifier verifier) : IJobHandler
 {
     public string Type => CoreJobTypes.AuditLogAnchor;
 
@@ -73,9 +74,11 @@ public sealed class AuditLogAnchorJob(ControlPlane controlPlane, TenantDataSourc
         var anchored = 0;
         foreach (var info in (await controlPlane.GetTenantsAsync(ct)).Where(t => t.IsActive))
         {
-            var tenant = new TenantContext();
+            // Each tenant's database is reached through its own TenantContext, as a request or job of that tenant would reach it.
+            await using var scope = scopes.CreateAsyncScope();
+            var tenant = scope.ServiceProvider.GetRequiredService<TenantContext>();
             tenant.Set(info);
-            await using var connection = await sources.For(info).OpenConnectionAsync(ct);
+            await using var connection = await scope.ServiceProvider.GetRequiredService<ITenantDatabase>().OpenAsync(ct);
             anchored += await verifier.AnchorAsync(tenant, connection, ct) ? 1 : 0;
         }
 
