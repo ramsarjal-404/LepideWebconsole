@@ -1,6 +1,6 @@
 {
   "updatedAt": "2026-12-03",
-  "currentMilestone": "M1",
+  "currentMilestone": "M2",
   "milestones": {
     "M0": {
       "status": "closed",
@@ -12,7 +12,7 @@
       }
     },
     "M1": {
-      "status": "in_progress",
+      "status": "closed",
       "slicesFinished": [
         "database foundation: migrations (control, core access, audit log, platform services), Lepide.Admin init/create-tenant/list-tenants with clean-up on failure, master key (DPAPI), wrapped tenant keys, secret vault, tenant-keyed cache factory, access catalogue sync, tenant resolution by host (TC-CORE-21, TC-CORE-32, part of TC-CORE-42)",
         "platform audit log, part 1: RFC 8785 canonical writer, keyed chain append in the request's tenant session, verification and anchoring (TC-CORE-17, 18, 19, 20, 22, 23)",
@@ -102,20 +102,38 @@
         "openApi": "contract OpenApiDocumentTests.Committed_document_matches_running_server failed",
         "tenantConnection": "TenantConnectionTests failed on real code (M1-D14) before its fix",
         "moduleBoundaryAndStyle": "demonstrated red at M0 (see M0-REPORT.md)"
-      }
+      },
+      "closedAt": "2026-12-03",
+      "report": "docs/milestones/M1-REPORT.md",
+      "exitTest": {
+        "command": "tests/e2e/05-m1-exit.spec.ts (in build.ps1 e2e)",
+        "result": "passed"
+      },
+      "openApprovals": [
+        {
+          "id": "TC-LOGIN-18",
+          "summary": "Sign-in screens against the design: 54 screenshots (6 states x light/dark/high contrast x 1440/860/620) in artifacts/screenshots/login; automated overflow and axe checks pass; visual approval by Ram is open",
+          "owner": "Ram"
+        }
+      ]
+    },
+    "M2": {
+      "status": "in_progress",
+      "slicesFinished": [],
+      "note": "Built and tested against fixtures; cannot close until the M2 lab (Windows Server VMs) exists"
     }
   },
   "lastGate": {
-    "command": "build.ps1 ci",
+    "command": "build.ps1 ci (all stages at 64c7c76; e2e stage rerun with TC-LOGIN-18 added)",
     "date": "2026-12-03",
     "result": "passed",
     "counts": {
       "unitServer": 48,
-      "unitWeb": 50,
-      "architecture": 20,
-      "integration": 111,
+      "unitWeb": 64,
+      "architecture": 30,
+      "integration": 123,
       "contract": 1,
-      "e2e": 14
+      "e2e": 32
     },
     "skipped": []
   },
