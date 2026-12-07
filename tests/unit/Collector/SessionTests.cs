@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using Lepide.Collector;
+using Lepide.Collector.Buffer;
 using Lepide.Collector.Commands;
 using Lepide.Collector.Settings;
 using Lepide.Collector.Transport;
@@ -13,7 +14,7 @@ public sealed class SessionTests
 {
     private static readonly Guid Source = Guid.NewGuid();
 
-    private static (CollectorSession Session, FakeServer Server, List<CollectorIdentity> Identities) Make()
+    private static (CollectorSession Session, FakeServer Server, List<CollectorIdentity> Identities) Make(IReadOnlyList<(StreamBuffer, BatchUploader)>? lanes = null)
     {
         var server = new FakeServer();
         var http = new HttpClient(server) { BaseAddress = new Uri("https://server.example.test/collector/v1/") };
@@ -23,7 +24,7 @@ public sealed class SessionTests
         {
             identities.Add(identity);
             return new CommandDispatcher(identity, new InMemoryCompletedCommands(), [], new EmptyActionAllowList(), TimeProvider.System);
-        }, "1.0.0");
+        }, "1.0.0", lanes);
         return (session, server, identities);
     }
 
@@ -59,6 +60,42 @@ public sealed class SessionTests
         Assert.Equal("\"e1\"", JsonNode.Parse(server.Bodies["/collector/v1/heartbeat"])!["configEtag"]!.GetValue<string>());
     }
 
+    [Fact]
+    public async Task The_configuration_gives_the_first_sequence_of_each_stream_and_the_heartbeat_reports_the_buffer()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"lepide-session-{Guid.NewGuid():N}.db");
+        try
+        {
+            using var buffer = new StreamBuffer(path);
+            var uploader = new BatchUploader(buffer, new NoTransport(), TimeProvider.System, "1.0.0");
+            var (session, server, _) = Make([(buffer, uploader)]);
+            buffer.AppendRows(Source, "events", ["{\"a\":1}"], "{}", DateTimeOffset.UtcNow);
+            server.HeartbeatReply = new JsonObject { ["configEtag"] = "\"e1\"", ["commandsWaiting"] = 0 };
+
+            await session.HeartbeatAsync(CancellationToken.None);
+
+            Assert.Equal(41, buffer.NextSequence(Source, "events"));
+            Assert.Equal(3, buffer.NextSequence(Source, "identities"));
+            await session.HeartbeatAsync(CancellationToken.None);
+            Assert.True(JsonNode.Parse(server.Bodies["/collector/v1/heartbeat"])!["bufferBytes"]!.GetValue<long>() > 0);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            foreach (var file in Directory.GetFiles(Path.GetDirectoryName(path)!, Path.GetFileName(path) + "*"))
+            {
+                File.Delete(file);
+            }
+        }
+    }
+
+    private sealed class NoTransport : IBatchTransport
+    {
+        public Task<BatchAnswer> SendBatchAsync(byte[] gzipNdjson, CancellationToken ct) => Task.FromResult(BatchAnswer.Retry);
+
+        public Task PostCheckpointAsync(Guid source, string stream, long throughSequence, System.Text.Json.Nodes.JsonObject position, CancellationToken ct) => Task.CompletedTask;
+    }
+
     private sealed class FakeServer : HttpMessageHandler
     {
         public JsonObject HeartbeatReply { get; set; } = new();
@@ -73,7 +110,7 @@ public sealed class SessionTests
                 ? new JsonObject
                 {
                     ["etag"] = "\"e1\"", ["commandKeys"] = new JsonArray(),
-                    ["sources"] = new JsonArray(new JsonObject { ["dataSourceId"] = Source.ToString() }),
+                    ["sources"] = new JsonArray(new JsonObject { ["dataSourceId"] = Source.ToString(), ["nextSequence"] = new JsonObject { ["events"] = 41, ["identities"] = 3 } }),
                 }
                 : HeartbeatReply;
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(reply.ToJsonString(), Encoding.UTF8, "application/json") };

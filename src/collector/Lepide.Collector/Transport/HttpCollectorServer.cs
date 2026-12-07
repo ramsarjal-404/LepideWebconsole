@@ -84,3 +84,31 @@ public static class CredentialDecryptor
         }
     }
 }
+
+/// <summary>The batch and checkpoint calls of core-collection.md §4.6 and §9.7.2.</summary>
+public sealed class HttpBatchTransport(HttpClient http) : IBatchTransport
+{
+    public async Task<BatchAnswer> SendBatchAsync(byte[] gzipNdjson, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "batches") { Content = new ByteArrayContent(gzipNdjson) };
+        request.Headers.ExpectContinue = true;
+        request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/x-ndjson");
+        using var response = await http.SendAsync(request, ct);
+        return response.StatusCode switch
+        {
+            HttpStatusCode.OK => BatchAnswer.Accepted,
+            HttpStatusCode.Forbidden => BatchAnswer.NotAssigned,
+            HttpStatusCode.RequestEntityTooLarge => BatchAnswer.TooLarge,
+            _ => BatchAnswer.Retry,
+        };
+    }
+
+    public async Task PostCheckpointAsync(Guid source, string stream, long throughSequence, JsonObject position, CancellationToken ct)
+    {
+        using var response = await http.PostAsJsonAsync("checkpoints", new JsonObject
+        {
+            ["dataSourceId"] = source.ToString(), ["stream"] = stream, ["throughSequence"] = throughSequence, ["position"] = position,
+        }, ct);
+        response.EnsureSuccessStatusCode();
+    }
+}

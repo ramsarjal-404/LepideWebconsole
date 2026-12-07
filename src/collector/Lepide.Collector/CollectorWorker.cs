@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Lepide.Collector.ActiveDirectory;
+using Lepide.Collector.Buffer;
 using Lepide.Collector.Commands;
 using Lepide.Collector.Settings;
 using Lepide.Collector.Transport;
@@ -50,8 +51,14 @@ public sealed partial class CollectorWorker(ILogger<CollectorWorker> logger, Col
         privateKey.ImportFromPem(settings.PrivateKeyPem);
         var server = new HttpCollectorServer(http, () => privateKey);
         var machine = Environment.MachineName;
+        var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Lepide", "Collector");
+        Directory.CreateDirectory(directory);
+        var batches = new HttpBatchTransport(http);
+        using var events = new StreamBuffer(Path.Combine(directory, "events.db"));
+        using var state = new StreamBuffer(Path.Combine(directory, "state.db"));
+        var lanes = new[] { (events, new BatchUploader(events, batches, TimeProvider.System, Version)), (state, new BatchUploader(state, batches, TimeProvider.System, Version)) };
         var session = new CollectorSession(settings, http, server, identity => new CommandDispatcher(identity, new InMemoryCompletedCommands(),
-            [new ConnectionTestHandler(new LdapDirectoryEnvironment(), server, machine)], new EmptyActionAllowList(), TimeProvider.System), Version);
+            [new ConnectionTestHandler(new LdapDirectoryEnvironment(), server, machine)], new EmptyActionAllowList(), TimeProvider.System), Version, lanes);
         await session.RunAsync((message, e) => LogCallFailed(logger, message, e), stoppingToken);
     }
 

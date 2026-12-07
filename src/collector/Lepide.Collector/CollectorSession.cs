@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Lepide.Collector.Buffer;
 using Lepide.Collector.Commands;
 using Lepide.Collector.Settings;
 using Lepide.Collector.Transport;
@@ -11,7 +12,8 @@ namespace Lepide.Collector;
 /// One enrolled collector's conversation with the server (core-collection.md §9.3): the heartbeat, the configuration it points to, and the command
 /// loop. The dispatcher is rebuilt whenever the configuration changes, because it holds the command keys and the sources assigned to this collector.
 /// </summary>
-public sealed class CollectorSession(CollectorSettings settings, HttpClient http, HttpCollectorServer server, Func<CollectorIdentity, CommandDispatcher> dispatcherFor, string version)
+public sealed class CollectorSession(CollectorSettings settings, HttpClient http, HttpCollectorServer server, Func<CollectorIdentity, CommandDispatcher> dispatcherFor, string version,
+    IReadOnlyList<(StreamBuffer Buffer, BatchUploader Uploader)>? lanes = null)
 {
     private CommandDispatcher _dispatcher = dispatcherFor(CollectorIdentityLoader.FromSettings(settings));
 
@@ -25,7 +27,7 @@ public sealed class CollectorSession(CollectorSettings settings, HttpClient http
     {
         var body = new JsonObject
         {
-            ["version"] = version, ["capabilities"] = new JsonArray("active_directory"), ["bufferBytes"] = 0, ["bufferLimitBytes"] = 0,
+            ["version"] = version, ["capabilities"] = new JsonArray("active_directory"), ["bufferBytes"] = lanes?.Sum(l => l.Buffer.SizeBytes) ?? 0, ["bufferLimitBytes"] = 0,
             ["configEtag"] = ConfigEtag, ["tamperSuspected"] = false, ["sources"] = new JsonArray(),
         };
         using var response = await http.PostAsJsonAsync("heartbeat", body, ct);
@@ -50,8 +52,29 @@ public sealed class CollectorSession(CollectorSettings settings, HttpClient http
         response.EnsureSuccessStatusCode();
         var config = (await response.Content.ReadFromJsonAsync<JsonObject>(ct))!;
         _dispatcher = dispatcherFor(CollectorIdentityLoader.FromConfig(settings, config));
+        AdoptSequences(config);
         ConfigEtag = config["etag"]?.GetValue<string>();
         ConfigLoads++;
+    }
+
+    /// <summary>§9.7.2: a (source, stream) the collector has no sequence for starts at the server's <c>nextSequence</c>; one it has keeps its own.</summary>
+    private void AdoptSequences(JsonObject config)
+    {
+        foreach (var source in config["sources"]?.AsArray().OfType<JsonObject>() ?? [])
+        {
+            if (!Guid.TryParse(source["dataSourceId"]?.GetValue<string>(), out var id) || source["nextSequence"] is not JsonObject next)
+            {
+                continue;
+            }
+
+            foreach (var (stream, value) in next)
+            {
+                foreach (var (buffer, _) in lanes ?? [])
+                {
+                    buffer.AdoptSequence(id, stream, value!.GetValue<long>());
+                }
+            }
+        }
     }
 
     /// <summary>Runs until cancelled: the heartbeat every <c>HeartbeatSeconds</c> in one task, the 30-second command poll in the other. A failed call is retried after a pause.</summary>
@@ -61,7 +84,15 @@ public sealed class CollectorSession(CollectorSettings settings, HttpClient http
         {
             await HeartbeatAsync(ct);
             await Task.Delay(TimeSpan.FromSeconds(settings.HeartbeatSeconds), ct);
-        }), Loop("commands", () => CommandLoop.RunOnceAsync(server, _dispatcher, ct)));
+        }), Loop("commands", () => CommandLoop.RunOnceAsync(server, _dispatcher, ct)), Loop("upload", async () =>
+        {
+            foreach (var (_, uploader) in lanes ?? [])
+            {
+                await uploader.PumpAsync(ct);
+            }
+
+            await Task.Delay(TimeSpan.FromSeconds(1), ct);
+        }));
 
         async Task Loop(string name, Func<Task> step)
         {
@@ -75,7 +106,7 @@ public sealed class CollectorSession(CollectorSettings settings, HttpClient http
                 {
                     return;
                 }
-                catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+                catch (Exception e) when (e is HttpRequestException or TaskCanceledException or Microsoft.Data.Sqlite.SqliteException)
                 {
                     log($"The {name} call to the server failed; trying again shortly.", e);
                     try
