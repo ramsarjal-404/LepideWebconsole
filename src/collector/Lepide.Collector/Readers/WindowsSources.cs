@@ -81,3 +81,32 @@ public sealed class LdapDirSyncSource(string controller, NetworkCredential crede
         return new DirectoryEntry(entry.DistinguishedName, attributes);
     }
 }
+
+/// <summary>Finds a group's object GUID from its SID, for the primary-group edge (§9.8.3). Answers are cached; a failed lookup is not.</summary>
+public sealed class LdapGroupLookup(string controller, NetworkCredential credential, string baseDn)
+{
+    private readonly Dictionary<string, string?> _cache = [];
+
+    public string? GuidOf(string sid)
+    {
+        if (_cache.TryGetValue(sid, out var known))
+        {
+            return known;
+        }
+
+        try
+        {
+            using var connection = LdapAccess.Open(controller, credential);
+            var bytes = new byte[new System.Security.Principal.SecurityIdentifier(sid).BinaryLength];
+            new System.Security.Principal.SecurityIdentifier(sid).GetBinaryForm(bytes, 0);
+            var filter = "(objectSid=" + string.Concat(bytes.Select(b => "\\" + b.ToString("x2"))) + ")";
+            var response = (SearchResponse)connection.SendRequest(new SearchRequest(baseDn, filter, SearchScope.Subtree, "objectGUID"));
+            var found = response.Entries.Count > 0 && response.Entries[0].Attributes["objectGUID"]?[0] is byte[] guid ? new Guid(guid).ToString("D") : null;
+            return _cache[sid] = found;
+        }
+        catch (Exception e) when (e is LdapException or DirectoryOperationException)
+        {
+            return null;
+        }
+    }
+}

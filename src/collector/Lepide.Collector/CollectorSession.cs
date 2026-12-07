@@ -13,7 +13,7 @@ namespace Lepide.Collector;
 /// loop. The dispatcher is rebuilt whenever the configuration changes, because it holds the command keys and the sources assigned to this collector.
 /// </summary>
 public sealed class CollectorSession(CollectorSettings settings, HttpClient http, HttpCollectorServer server, Func<CollectorIdentity, CommandDispatcher> dispatcherFor, string version,
-    IReadOnlyList<(StreamBuffer Buffer, BatchUploader Uploader)>? lanes = null)
+    IReadOnlyList<(StreamBuffer Buffer, BatchUploader Uploader)>? lanes = null, Action<JsonObject>? onConfig = null)
 {
     private CommandDispatcher _dispatcher = dispatcherFor(CollectorIdentityLoader.FromSettings(settings));
 
@@ -53,6 +53,7 @@ public sealed class CollectorSession(CollectorSettings settings, HttpClient http
         var config = (await response.Content.ReadFromJsonAsync<JsonObject>(ct))!;
         _dispatcher = dispatcherFor(CollectorIdentityLoader.FromConfig(settings, config));
         AdoptSequences(config);
+        onConfig?.Invoke(config);
         ConfigEtag = config["etag"]?.GetValue<string>();
         ConfigLoads++;
     }

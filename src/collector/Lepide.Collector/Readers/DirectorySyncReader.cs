@@ -16,7 +16,7 @@ public interface IDirSyncSource
 /// core-collection.md §9.8.2, §9.7.5: a baseline reads everything and is a scan (markers and <c>scanRunId</c>); after that every run reads what changed since
 /// the stored cookie. A cookie the directory rejects starts a reconcile scan. The cookie is stored only when the last page is safely in the buffer.
 /// </summary>
-public sealed class DirectorySyncReader(Guid source, IDirSyncSource directory, DirectoryStateMapper mapper, StreamBuffer buffer, TimeProvider time)
+public sealed class DirectorySyncReader(Guid source, IDirSyncSource directory, DirectoryStateMapper mapper, StreamBuffer buffer, TimeProvider time, StreamBuffer? healthBuffer = null)
 {
     private readonly string _key = $"dirsync:{source}";
 
@@ -120,7 +120,7 @@ public sealed class DirectorySyncReader(Guid source, IDirSyncSource directory, D
         record["severity"] = "info";
         record["detail"] = (string?)record["kind"] ?? "";
         record["observedAt"] = time.GetUtcNow().ToString("O");
-        buffer.AppendRows(source, "health", [record.ToJsonString()], "{}", time.GetUtcNow());
+        (healthBuffer ?? buffer).AppendRows(source, "health", [record.ToJsonString()], "{}", time.GetUtcNow());
     }
 
     private static JsonObject Counts(Dictionary<string, int> counts) => new(counts.Select(c => KeyValuePair.Create(c.Key, (JsonNode?)c.Value)));

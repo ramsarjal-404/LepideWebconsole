@@ -38,7 +38,8 @@ public static partial class CollectorProtocolEndpoints
                              from core.domain_controllers c where c.data_source_id = s.id and c.included), '[]')::text,
                    coalesce((select json_object_agg(k.stream, k.position) from core.collection_checkpoints k where k.data_source_id = s.id), '{}')::text,
                    coalesce((select json_object_agg(b.stream, b.next) from (select stream, max(sequence) + 1 as next from core.ingestion_batches
-                                                                            where data_source_id = s.id group by stream) b), '{}')::text
+                                                                            where data_source_id = s.id group by stream) b), '{}')::text,
+                   d.domain_sid
             from core.data_sources s left join core.directory_domains d on d.data_source_id = s.id
             where s.collector_id = $1
             order by s.id
@@ -59,8 +60,10 @@ public static partial class CollectorProtocolEndpoints
                     ["dataSourceId"] = reader.GetGuid(0).ToString(),
                     ["kind"] = reader.GetString(1),
                     ["state"] = reader.GetString(2) == "stopped" ? "stopped" : "started",
-                    ["connection"] = reader.IsDBNull(5) ? new JsonObject() : new JsonObject { ["domainName"] = reader.GetString(5), ["account"] = reader.GetString(6) },
+                    ["connection"] = reader.IsDBNull(5) ? new JsonObject() : new JsonObject { ["domainName"] = reader.GetString(5), ["account"] = reader.GetString(6), ["domainSid"] = reader.IsDBNull(10) ? null : reader.GetString(10) },
                     ["credential"] = null,
+                    // The entity tag leaves the credential out, so a new secret must still change it for the collector to fetch the configuration again.
+                    ["credentialVersion"] = reader.IsDBNull(4) ? null : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(reader.GetString(4))))[..16].ToLowerInvariant(),
                     ["options"] = new JsonObject
                     {
                         ["auditOptions"] = JsonNode.Parse(reader.GetString(3)),

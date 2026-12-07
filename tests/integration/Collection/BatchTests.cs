@@ -177,6 +177,28 @@ public sealed class BatchTests(ServerFixture server) : IClassFixture<ServerFixtu
     }
 
     [Fact]
+    public async Task Config_carries_the_domain_sid_and_a_credential_version_that_changes_with_the_secret()
+    {
+        var (collector, source) = await EnrolledWithSourceAsync();
+        using var _ = collector;
+        await TestUsers.ExecOn(server, server.TenantA, "insert into core.directory_domains (data_source_id, dns_name, domain_sid, account_upn, upn_suffixes) values ($1, 'corp.example.com', 'S-1-5-21-1-2-3', 'svc@corp.example.com', array['corp.example.com'])", source);
+        async Task<JsonElement> SourceAsync()
+        {
+            var document = await (await collector.SendAsync(HttpMethod.Get, "/config")).Content.ReadFromJsonAsync<JsonElement>();
+            return document.GetProperty("sources").EnumerateArray().Single(s => s.GetProperty("dataSourceId").GetGuid() == source);
+        }
+
+        await TestUsers.ExecOn(server, server.TenantA, "update core.data_sources set secret_ref = $2 where id = $1", source, Guid.NewGuid().ToString());
+        var first = await SourceAsync();
+        await TestUsers.ExecOn(server, server.TenantA, "update core.data_sources set secret_ref = $2 where id = $1", source, Guid.NewGuid().ToString());
+        var second = await SourceAsync();
+
+        Assert.Equal("S-1-5-21-1-2-3", first.GetProperty("connection").GetProperty("domainSid").GetString());
+        Assert.NotEqual(first.GetProperty("credentialVersion").GetString(), second.GetProperty("credentialVersion").GetString());
+        Assert.DoesNotContain("-", second.GetProperty("credentialVersion").GetString()!);
+    }
+
+    [Fact]
     public async Task Checkpoints_never_run_ahead_and_config_gives_the_next_sequence()
     {
         var (collector, source) = await EnrolledWithSourceAsync();

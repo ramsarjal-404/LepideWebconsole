@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Lepide.Collector.ActiveDirectory;
 using Lepide.Collector.Buffer;
 using Lepide.Collector.Commands;
+using Lepide.Collector.Readers;
 using Lepide.Collector.Settings;
 using Lepide.Collector.Transport;
 
@@ -57,9 +58,18 @@ public sealed partial class CollectorWorker(ILogger<CollectorWorker> logger, Col
         using var events = new StreamBuffer(Path.Combine(directory, "events.db"));
         using var state = new StreamBuffer(Path.Combine(directory, "state.db"));
         var lanes = new[] { (events, new BatchUploader(events, batches, TimeProvider.System, Version)), (state, new BatchUploader(state, batches, TimeProvider.System, Version)) };
+        var runner = new SourceRunner(events, state, TimeProvider.System, (message, e) => LogCallFailed(logger, message, e));
+        var host = new ReaderHost(runner.RunAsync, envelope => CredentialDecryptor.Decrypt(envelope, privateKey));
         var session = new CollectorSession(settings, http, server, identity => new CommandDispatcher(identity, new InMemoryCompletedCommands(),
-            [new ConnectionTestHandler(new LdapDirectoryEnvironment(), server, machine)], new EmptyActionAllowList(), TimeProvider.System), Version, lanes);
-        await session.RunAsync((message, e) => LogCallFailed(logger, message, e), stoppingToken);
+            [new ConnectionTestHandler(new LdapDirectoryEnvironment(), server, machine)], new EmptyActionAllowList(), TimeProvider.System), Version, lanes, host.Apply);
+        try
+        {
+            await session.RunAsync((message, e) => LogCallFailed(logger, message, e), stoppingToken);
+        }
+        finally
+        {
+            await host.StopAllAsync();
+        }
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Collector started; collector.json is missing, so it is not enrolled.")]
