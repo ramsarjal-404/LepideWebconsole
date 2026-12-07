@@ -1,0 +1,86 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+using Lepide.Collector.Commands;
+
+namespace Lepide.Collector.Transport;
+
+/// <summary>
+/// The collector's client of <c>/collector/v1</c> for commands and credentials. The <see cref="HttpClient"/> is built with the collector's client
+/// certificate and a base address that ends in <c>/collector/v1/</c>; the private key of the certificate opens the credentials.
+/// </summary>
+public sealed class HttpCollectorServer(HttpClient http, Func<RSA> privateKey) : ICollectorServer, ICredentialReader
+{
+    public async Task<IReadOnlyList<JsonObject>> PollCommandsAsync(int waitSeconds, CancellationToken ct)
+    {
+        using var response = await http.GetAsync($"commands?waitSeconds={waitSeconds}", ct);
+        response.EnsureSuccessStatusCode();
+        var body = await response.Content.ReadFromJsonAsync<JsonObject>(ct);
+        return body?["commands"] is JsonArray array ? array.OfType<JsonObject>().ToList() : [];
+    }
+
+    public async Task PostResultAsync(Guid commandId, CommandOutcome outcome, CancellationToken ct)
+    {
+        var body = new JsonObject { ["status"] = outcome.Status };
+        if (outcome.Status == "refused")
+        {
+            body["reason"] = outcome.Reason;
+        }
+        else
+        {
+            body["result"] = outcome.Result?.DeepClone();
+        }
+
+        using var response = await http.PostAsJsonAsync($"commands/{commandId}/result", body, ct);
+        response.EnsureSuccessStatusCode();
+    }
+
+    /// <summary>Null for the server's one refusal (404): nothing says why, so nothing is retried.</summary>
+    public async Task<string?> ReadAsync(Guid commandId, Guid reference, CancellationToken ct)
+    {
+        using var response = await http.GetAsync($"credentials/{reference}?commandId={commandId}", ct);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        response.EnsureSuccessStatusCode();
+        var body = await response.Content.ReadFromJsonAsync<JsonObject>(ct);
+        return body?["credential"] is JsonObject envelope ? CredentialDecryptor.Decrypt(envelope, privateKey()) : null;
+    }
+}
+
+/// <summary><c>RSA-OAEP-256+A256GCM</c>: the data key is opened with the collector's private key, then the value with AES-GCM. The result lives in memory only.</summary>
+public static class CredentialDecryptor
+{
+    public static string Decrypt(JsonObject envelope, RSA privateKey)
+    {
+        if (envelope["alg"]?.GetValue<string>() != "RSA-OAEP-256+A256GCM")
+        {
+            throw new CryptographicException("Unknown credential encryption.");
+        }
+
+        var key = privateKey.Decrypt(Convert.FromBase64String(envelope["encryptedKey"]!.GetValue<string>()), RSAEncryptionPadding.OaepSHA256);
+        try
+        {
+            var ciphertext = Convert.FromBase64String(envelope["ciphertext"]!.GetValue<string>());
+            var plain = new byte[ciphertext.Length];
+            using var aes = new AesGcm(key, 16);
+            aes.Decrypt(Convert.FromBase64String(envelope["iv"]!.GetValue<string>()), ciphertext, Convert.FromBase64String(envelope["tag"]!.GetValue<string>()), plain);
+            try
+            {
+                return Encoding.UTF8.GetString(plain);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(plain);
+            }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+        }
+    }
+}
