@@ -233,7 +233,38 @@ public sealed class ReaderTests : IDisposable
 
         Assert.Equal([null, "c1", null], directory.Cookies);
         var started = Health().First(h => h["kind"]!.GetValue<string>() == "scan_started");
-        Assert.Equal("reconcile", started["scanKind"]!.GetValue<string>());
+        Assert.Equal("identities", started["scanKind"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Every_scan_marker_names_a_kind_the_server_knows()
+    {
+        var directory = new FakeDirectory();
+        directory.Pages.Enqueue(new DirSyncPage([User("ann", Ann)], "c1", false));
+        await Sync(directory).RunAsync("incremental", default);
+
+        Assert.All(Health().Where(h => h["kind"]!.GetValue<string>().StartsWith("scan_", StringComparison.Ordinal)),
+            h => Assert.Contains(h["scanKind"]!.GetValue<string>(), new[] { "identities", "permissions", "structure" }));
+    }
+
+    [Fact]
+    public async Task A_scan_the_server_asked_for_uses_its_run_id_and_kind_and_reads_everything_again()
+    {
+        var directory = new FakeDirectory();
+        directory.Pages.Enqueue(new DirSyncPage([], "c1", false));
+        var reader = Sync(directory);
+        await reader.RunAsync("incremental", default);
+        Health();
+        var run = Guid.CreateVersion7();
+        directory.Pages.Enqueue(new DirSyncPage([User("ann", Ann)], "c2", false));
+
+        await reader.RunAsync("full", default, run, "structure");
+
+        Assert.Equal(2, directory.Cookies.Count);
+        Assert.Null(directory.Cookies[1]);
+        var markers = Health();
+        Assert.All(markers, h => Assert.Equal((run.ToString(), "structure"), (h["scanRunId"]!.GetValue<string>(), h["scanKind"]!.GetValue<string>())));
+        Assert.Equal("scan_finished", markers[^1]["kind"]!.GetValue<string>());
     }
 
     [Fact]

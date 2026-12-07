@@ -133,7 +133,8 @@
         "Real sources: EventLogSecuritySource (remote Security log, record-ID query, newest record id) and LdapDirSyncSource (DirSync control, base64 cookie, rejected cookie reported), behind ISecurityLogSource and IDirSyncSource; only their query and cookie encoding are unit tested, the rest is lab-verified (D-M2-23).",
         "Source hosting: GET /config already carried each source's credential encrypted to the collector's certificate (section 9.15), so no start_source command was needed (the earlier Option A proposal was based on a misreading). Server adds connection.domainSid and credentialVersion (hash of the secret reference, so a new secret changes the configuration tag). Collector: SourceSettings (decrypts in memory only), ReaderHost (start, stop, restart on changed connection, controllers, audit options or credential), SourceRunner (DirSync every 60 s, weekly full reconcile, one Security-log reader per controller, retry after 15 s), LdapGroupLookup, wired into the worker and session. 10 unit tests, 1 integration test.",
         "Remaining data-source endpoints: GET health (status, lag, counts24h, open and recent events, last scan per kind); POST bulk (start, stop, remove, with per-source results and one audit entry; uninstall_agent and update_agent answer 422 until built); POST detect-domain, native-auditing/check, domain-controllers/rescan and scan (jobs that send detect_domain, check_native_auditing, discover_controllers, scan_now; scan creates queued scan_runs and refuses a kind already running); PUT connection (tested first, saved only on pass, new secret pending until then, old secret deleted, version checked). 12 integration tests.",
-        "Gate fixes found on the way: temporary SQLite files in collector unit tests are removed with a retry (Windows file lock); TC-COLL-06b now revokes and restores every role that may insert instead of the first one listed; the audit policy test now covers the six new endpoints and none of them is exempt."
+        "Gate fixes found on the way: temporary SQLite files in collector unit tests are removed with a retry (Windows file lock); TC-COLL-06b now revokes and restores every role that may insert instead of the first one listed; the audit policy test now covers the six new endpoints and none of them is exempt.",
+        "Collector command handlers: detect_domain (the computer's DNS domain, null when not joined), check_native_auditing (enabled on a change record from the last 24 hours on any controller, otherwise unknown), scan_now (queues full directory scans under the server's run IDs; identities and structure supported, permissions refused), discover_controllers with the saved credential (RescanControllersHandler); the source runner starts queued scans. Defect found and fixed test-first: the directory reader sent scan markers with scanKind baseline, full or reconcile, which the server ignores; markers now carry identities, structure or permissions. 9 unit tests."
       ],
       "note": "Built and tested against fixtures; cannot close until the M2 lab (Windows Server VMs) exists",
       "decisionsSoFar": [
@@ -167,7 +168,7 @@
         "ingestion_gap warning for a missing events sequence after 10 minutes; resource path recompute for moved directory units (TC-COLL-08); core.ingestion.reprocess and the /ingestion endpoints (TC-COLL-06e)",
         "heartbeat per-source state not yet mapped to source health (core.source.evaluate_health)",
         "still to build: shares endpoint (file servers, M4); bulk uninstall_agent and update_agent; ICollectorCommands for modules (module kinds); command results kept 30 days then pruned; collector handlers for detect_domain, check_native_auditing, scan_now (the server sends them; the collector does not answer yet) and the credentialRef in the discover_controllers payload is now sent",
-        "Active Directory connector still to do: lab run of the readers and SourceRunner (not unit tested); the 10-hour 4624 look-back query for fromIp/fromHost (the mapper takes the lookup but the reader does not supply it yet); restart keeps no in-memory previous minute, so a group that began in the last minute before a restart can be reported twice; buffer_high and buffer_lost health records and the buffer cap; certificate renewal; handlers for detect_domain, check_native_auditing, scan_now, discover_controllers credentials; manages edges (manager, managedBy) have no stream in schema version 1; the lab replay of recorded pages and logs"
+        "Active Directory connector still to do: lab run of the readers and SourceRunner (not unit tested); the 10-hour 4624 look-back query for fromIp/fromHost (the mapper takes the lookup but the reader does not supply it yet); restart keeps no in-memory previous minute, so a group that began in the last minute before a restart can be reported twice; buffer_high and buffer_lost health records and the buffer cap; certificate renewal; Security log size check (security_log_too_small) and the hourly native auditing evaluation from the reader; manages edges (manager, managedBy) have no stream in schema version 1; the lab replay of recorded pages and logs"
       ],
       "defectsFound": [
         "M2-D1 (sev 2): an enrolment token whose random part contained '_' (about half of all tokens) was refused, because enrol split the token on every '_'. Failing unit test EnrolmentTokenTests first; fixed by splitting on the first two separators and checking the base64url alphabet",
@@ -178,17 +179,20 @@
     }
   },
   "lastGate": {
-    "command": "build.ps1 lint, build, unit, architecture, integration, contract, e2e after the remaining data-source endpoints (integration run in the ci pass, contract and e2e after regenerating the OpenAPI document)",
+    "command": "build.ps1 lint, build, unit, architecture after the collector command handlers; no server file changed since the full run at 0397682",
     "date": "2026-12-07",
     "result": "passed",
     "counts": {
-      "unitServer": 246,
+      "unitServer": 255,
       "unitWeb": 64,
       "architecture": 30,
       "integration": 176,
       "contract": 1,
       "e2e": 32
-    }
+    },
+    "skipped": [
+      "integration, contract, e2e: not rerun; counts are from 0397682"
+    ]
   },
   "openDefects": [
     {

@@ -58,10 +58,14 @@ public sealed partial class CollectorWorker(ILogger<CollectorWorker> logger, Col
         using var events = new StreamBuffer(Path.Combine(directory, "events.db"));
         using var state = new StreamBuffer(Path.Combine(directory, "state.db"));
         var lanes = new[] { (events, new BatchUploader(events, batches, TimeProvider.System, Version)), (state, new BatchUploader(state, batches, TimeProvider.System, Version)) };
-        var runner = new SourceRunner(events, state, TimeProvider.System, (message, e) => LogCallFailed(logger, message, e));
+        var scans = new ScanRequestQueue();
+        var directoryEnvironment = new LdapDirectoryEnvironment();
+        var runner = new SourceRunner(events, state, TimeProvider.System, (message, e) => LogCallFailed(logger, message, e), scans);
         var host = new ReaderHost(runner.RunAsync, envelope => CredentialDecryptor.Decrypt(envelope, privateKey));
         var session = new CollectorSession(settings, http, server, identity => new CommandDispatcher(identity, new InMemoryCompletedCommands(),
-            [new ConnectionTestHandler(new LdapDirectoryEnvironment(), server, machine)], new EmptyActionAllowList(), TimeProvider.System), Version, lanes, host.Apply);
+            [new ConnectionTestHandler(directoryEnvironment, server, machine), new DetectDomainHandler(new WindowsMachineDomain()),
+                new CheckNativeAuditingHandler(directoryEnvironment, server), new ScanNowHandler(scans),
+                new RescanControllersHandler(directoryEnvironment, server, (controller, credential) => new ActiveDirectoryDiscoverySource(controller, credential))], new EmptyActionAllowList(), TimeProvider.System), Version, lanes, host.Apply);
         try
         {
             await session.RunAsync((message, e) => LogCallFailed(logger, message, e), stoppingToken);

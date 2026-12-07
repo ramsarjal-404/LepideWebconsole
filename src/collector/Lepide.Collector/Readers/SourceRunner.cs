@@ -7,7 +7,7 @@ namespace Lepide.Collector.Readers;
 /// Runs one Active Directory source (core-collection.md §9.8): DirSync every minute from the preferred controller, a full reconcile once a week, and a
 /// Security-log reader per included controller. A failing loop waits and tries again; the others go on.
 /// </summary>
-public sealed class SourceRunner(StreamBuffer events, StreamBuffer state, TimeProvider time, Action<string, Exception?> log)
+public sealed class SourceRunner(StreamBuffer events, StreamBuffer state, TimeProvider time, Action<string, Exception?> log, Lepide.Collector.Commands.ScanRequestQueue? scans = null)
 {
     public static readonly TimeSpan SyncEvery = TimeSpan.FromSeconds(60);
     public static readonly TimeSpan ReconcileEvery = TimeSpan.FromDays(7);
@@ -38,6 +38,12 @@ public sealed class SourceRunner(StreamBuffer events, StreamBuffer state, TimePr
         var key = $"reconcile:{source.Id}";
         return async ct =>
         {
+            while (scans is not null && scans.TryTake(source.Id, out var request))
+            {
+                await reader.RunAsync("full", ct, request!.ScanRunId, request.Kind);
+                state.SetLocalPosition(key, time.GetUtcNow().ToString("O"));
+            }
+
             var last = state.GetLocalPosition(key) is { } text ? DateTimeOffset.Parse(text, System.Globalization.CultureInfo.InvariantCulture) : (DateTimeOffset?)null;
             var due = reader.HasBaseline && (last is null || time.GetUtcNow() - last >= ReconcileEvery);
             await reader.RunAsync(due ? "full" : "incremental", ct);

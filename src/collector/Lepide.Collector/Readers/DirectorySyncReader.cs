@@ -22,27 +22,26 @@ public sealed class DirectorySyncReader(Guid source, IDirSyncSource directory, D
 
     public bool HasBaseline => buffer.GetLocalPosition(_key) is not null;
 
-    public async Task RunAsync(string scanKind, CancellationToken ct)
+    /// <summary>
+    /// <paramref name="mode"/> is <c>incremental</c> (read what changed) or <c>full</c> (read everything). A scan the server asked for passes its
+    /// <paramref name="scanRunId"/> and <paramref name="kind"/>; the markers always carry one of the kinds the server knows (identities, structure, permissions).
+    /// </summary>
+    public async Task RunAsync(string mode, CancellationToken ct, Guid? scanRunId = null, string kind = "identities")
     {
-        if (!HasBaseline)
+        if (!HasBaseline || mode == "full")
         {
-            await ScanAsync("baseline", scanKind: "baseline", ct);
+            await ScanAsync("full", kind, scanRunId ?? Guid.CreateVersion7(), ct);
         }
-        else if (scanKind == "full")
+        else if (await ScanAsync("incremental", null, null, ct) == Outcome.CookieRejected)
         {
-            await ScanAsync("full", scanKind: "full", ct);
-        }
-        else if (await ScanAsync("incremental", scanKind: null, ct) == Outcome.CookieRejected)
-        {
-            await ScanAsync("reconcile", scanKind: "reconcile", ct);
+            await ScanAsync("full", kind, Guid.CreateVersion7(), ct);
         }
     }
 
     private enum Outcome { Done, CookieRejected }
 
-    private async Task<Outcome> ScanAsync(string name, string? scanKind, CancellationToken ct)
+    private async Task<Outcome> ScanAsync(string name, string? scanKind, Guid? scanRun, CancellationToken ct)
     {
-        var scanRun = scanKind is null ? (Guid?)null : Guid.CreateVersion7();
         var cookie = name == "incremental" ? buffer.GetLocalPosition(_key) : null;
         var last = new Dictionary<string, long>();
         var counts = new Dictionary<string, int> { ["identities"] = 0, ["memberships"] = 0, ["resources"] = 0 };
