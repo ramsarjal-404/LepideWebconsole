@@ -19,11 +19,7 @@ public sealed class BatchUploaderTests : IDisposable
     public void Dispose()
     {
         _buffer.Dispose();
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        foreach (var file in Directory.GetFiles(Path.GetDirectoryName(_path)!, Path.GetFileName(_path) + "*"))
-        {
-            File.Delete(file);
-        }
+        TempDatabase.Delete(_path);
     }
 
     private static string Position(string minute) => new JsonObject { ["logs"] = new JsonObject { ["dc1"] = new JsonObject { ["minute"] = minute } } }.ToJsonString();

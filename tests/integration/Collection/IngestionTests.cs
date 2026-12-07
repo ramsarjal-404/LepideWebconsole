@@ -80,9 +80,15 @@ public sealed class IngestionTests(ServerFixture server) : IClassFixture<ServerF
         var (collector, source) = await EnrolledWithSourceAsync(server);
         using var _ = collector;
         var batch = await StageAsync(collector, source, "events", 1, [Event($"x-{source:N}", Now.AddMinutes(-2)), Event($"y-{source:N}", Now.AddMinutes(-1))]);
-        var grantee = await TestUsers.Scalar<string>(server, server.TenantA,
-            "select grantee from information_schema.role_table_grants where table_schema = 'auditor' and table_name = 'audit_events' and privilege_type = 'INSERT' limit 1");
-        await TestUsers.ExecOn(server, server.TenantA, $"revoke insert on auditor.audit_events from \"{grantee}\"");
+        // Every role that may insert is revoked and restored, so the test does not depend on which one the grants query lists first.
+        var grantees = (await TestUsers.Scalar<string>(server, server.TenantA,
+            "select string_agg(distinct grantee, ',') from information_schema.role_table_grants where table_schema = 'auditor' and table_name = 'audit_events' and privilege_type = 'INSERT'"))
+            .Split(',');
+        foreach (var grantee in grantees)
+        {
+            await TestUsers.ExecOn(server, server.TenantA, $"revoke insert on auditor.audit_events from \"{grantee}\"");
+        }
+
         try
         {
             for (var attempt = 1; attempt <= 3; attempt++)
@@ -100,7 +106,10 @@ public sealed class IngestionTests(ServerFixture server) : IClassFixture<ServerF
         }
         finally
         {
-            await TestUsers.ExecOn(server, server.TenantA, $"grant insert on auditor.audit_events to \"{grantee}\"");
+            foreach (var grantee in grantees)
+            {
+                await TestUsers.ExecOn(server, server.TenantA, $"grant insert on auditor.audit_events to \"{grantee}\"");
+            }
         }
 
         await EventsAsync(server, source);

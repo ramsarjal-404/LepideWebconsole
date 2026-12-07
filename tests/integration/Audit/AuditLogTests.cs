@@ -247,6 +247,13 @@ public sealed class AuditLogTests(ServerFixture server) : IClassFixture<ServerFi
         await TestUsers.ExecOn(server, server.TenantA, "insert into core.domain_controllers (id, data_source_id, name, ip) values ($1, $2, 'dc01.lab.lepide.test', '192.0.2.10')", controllerId, sourceId);
         await Expect("PATCH /api/v1/data-sources/{id}/domain-controllers/{controllerId}", () => admin.PatchAsync(
             $"/api/v1/data-sources/{sourceId}/domain-controllers/{controllerId}", new { preferred = true, version = 1 }));
+        await Expect("POST /api/v1/data-sources/bulk", () => admin.PostAsync("/api/v1/data-sources/bulk", new { command = "stop", ids = new[] { sourceId } }));
+        await Expect("POST /api/v1/data-sources/detect-domain", () => admin.PostAsync("/api/v1/data-sources/detect-domain", new { collectorId = collector.CollectorId }));
+        await Expect("POST /api/v1/data-sources/{id}/native-auditing/check", () => admin.PostAsync($"/api/v1/data-sources/{sourceId}/native-auditing/check"));
+        await Expect("POST /api/v1/data-sources/{id}/domain-controllers/rescan", () => admin.PostAsync($"/api/v1/data-sources/{sourceId}/domain-controllers/rescan"));
+        await Expect("POST /api/v1/data-sources/{id}/scan", () => admin.PostAsync($"/api/v1/data-sources/{sourceId}/scan", new { kinds = new[] { "identities" } }));
+        var connectionVersion = (await admin.JsonAsync(HttpMethod.Get, $"/api/v1/data-sources/{sourceId}")).GetProperty("version").GetInt32();
+        await Expect("PUT /api/v1/data-sources/{id}/connection", () => admin.PutAsync($"/api/v1/data-sources/{sourceId}/connection", new { account = "svc2@corp.example.com", version = connectionVersion }));
         await Expect("DELETE /api/v1/data-sources/{id}", () => admin.DeleteAsync($"/api/v1/data-sources/{sourceId}"));
 
         var missing = MutatingRoutes().Where(r => !Exempt.Contains(r) && !covered.ContainsKey(r)).ToList();

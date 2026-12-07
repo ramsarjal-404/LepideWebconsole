@@ -19,11 +19,7 @@ public sealed class ReaderTests : IDisposable
     public void Dispose()
     {
         _buffer.Dispose();
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        foreach (var file in Directory.GetFiles(Path.GetDirectoryName(_path)!, Path.GetFileName(_path) + "*"))
-        {
-            File.Delete(file);
-        }
+        TempDatabase.Delete(_path);
     }
 
     // ---- Security log ----

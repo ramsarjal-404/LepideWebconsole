@@ -54,6 +54,7 @@ public static partial class DataSourcesEndpoints
             .RequirePermission(CorePermissions.DataSourcesManage);
         group.MapGet("/{id:guid}/domain-controllers", ControllersAsync).RequirePermission(CorePermissions.DataSourcesView);
         group.MapPatch("/{id:guid}/domain-controllers/{controllerId:guid}", UpdateControllerAsync).RequirePermission(CorePermissions.DataSourcesManage);
+        MapOperations(group);
     }
 
     private static IResult SourceNotFound() => AccessData.NotFound("not_found.data_source", "This data source no longer exists.");

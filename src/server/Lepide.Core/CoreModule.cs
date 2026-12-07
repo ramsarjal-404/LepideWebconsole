@@ -26,6 +26,8 @@ public sealed class CoreModule : IModule
         services.AddScoped<Collection.Commands.CollectorCommandQueue>();
         services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Collection.DataSources.CreateDataSourceJob>();
         services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Collection.DataSources.TestDataSourceConnectionJob>();
+        services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Collection.DataSources.DataSourceCommandJob>();
+        services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Collection.DataSources.DataSourceConnectionJob>();
         services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Collection.Ingestion.NormaliseEventsJob>();
         services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Collection.Ingestion.NormaliseStateJob>();
         services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Collection.Ingestion.IngestionSweepJob>();

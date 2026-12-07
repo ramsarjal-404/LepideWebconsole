@@ -81,11 +81,7 @@ public sealed class SessionTests
         }
         finally
         {
-            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-            foreach (var file in Directory.GetFiles(Path.GetDirectoryName(path)!, Path.GetFileName(path) + "*"))
-            {
-                File.Delete(file);
-            }
+            TempDatabase.Delete(path);
         }
     }
 
