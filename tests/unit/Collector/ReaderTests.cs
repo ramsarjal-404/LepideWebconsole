@@ -253,3 +253,17 @@ public sealed class ReaderTests : IDisposable
         Assert.Null(_buffer.GetLocalPosition($"dirsync:{_source}"));
     }
 }
+
+public sealed class WindowsSourceTests
+{
+    [Fact]
+    public void The_log_query_asks_only_for_records_after_the_last_one_read() =>
+        Assert.Equal("*[System[EventRecordID > 41]]", Lepide.Collector.Readers.EventLogSecuritySource.Query(41));
+
+    [Fact]
+    public void A_cookie_travels_as_base64_and_a_missing_cookie_means_a_baseline()
+    {
+        Assert.Null(Lepide.Collector.Readers.LdapDirSyncSource.DecodeCookie(null));
+        Assert.Equal([1, 2, 3], Lepide.Collector.Readers.LdapDirSyncSource.DecodeCookie("AQID"));
+    }
+}
