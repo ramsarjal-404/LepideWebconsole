@@ -9,8 +9,11 @@
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="NSubstitute" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <ProjectReference Include="../../src/server/Lepide.Infrastructure/Lepide.Infrastructure.csproj" />
     <ProjectReference Include="../../src/server/Lepide.Core/Lepide.Core.csproj" />
+    <ProjectReference Include="../../src/collector/Lepide.Collector/Lepide.Collector.csproj" />
+    <ProjectReference Include="../../src/collector/Lepide.Collector.ActiveDirectory/Lepide.Collector.ActiveDirectory.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

@@ -4,8 +4,10 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../shared/Lepide.Classification/Lepide.Classification.csproj" />
+    <ProjectReference Include="../Lepide.Collector.ActiveDirectory/Lepide.Collector.ActiveDirectory.csproj" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="BouncyCastle.Cryptography" />
   </ItemGroup>
 </Project>
