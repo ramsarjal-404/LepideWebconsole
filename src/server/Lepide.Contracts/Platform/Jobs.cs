@@ -41,6 +41,15 @@ public interface IJobContext
 /// <summary>Thrown at a progress write when the job has been cancelled.</summary>
 public sealed class JobCancelledException() : Exception("The job was cancelled.");
 
+/// <summary>
+/// Ends a job as <c>failed</c> at once, without retries, with <paramref name="problem"/> as its error: a problem document the console shows
+/// as it would a request's (for example <c>422 validation.failed</c> with an <c>errors</c> map). It must hold no secret.
+/// </summary>
+public sealed class JobFailedException(JsonObject problem) : Exception((string?)problem["detail"] ?? "The job failed.")
+{
+    public JsonObject Problem { get; } = problem;
+}
+
 /// <summary>A kind of job (BD-27). Resolved in the job's own scope, inside the job's tenant.</summary>
 public interface IJobHandler
 {

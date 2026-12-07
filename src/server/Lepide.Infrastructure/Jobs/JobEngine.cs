@@ -84,6 +84,10 @@ public sealed class JobEngine(IServiceScopeFactory scopes, TenantDataSources sou
         {
             return await FinishAsync(tenant, job, "cancelled", null, null, retryAt: null, ct);
         }
+        catch (JobFailedException failed)
+        {
+            return await FinishAsync(tenant, job, "failed", null, failed.Problem, retryAt: null, ct);
+        }
         catch (Exception e) when (e is not OperationCanceledException || limit.IsCancellationRequested)
         {
             var category = limit.IsCancellationRequested ? "time_limit" : e.GetType().Name;

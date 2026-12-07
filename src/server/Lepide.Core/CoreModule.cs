@@ -22,6 +22,10 @@ public sealed class CoreModule : IModule
         services.AddScoped<Collection.Ingestion.SourceHealth>();
         services.AddScoped<Collection.Ingestion.IdentityResolver>();
         services.AddScoped<Collection.Ingestion.ScanRuns>();
+        services.AddScoped<Collection.Commands.CommandSigner>();
+        services.AddScoped<Collection.Commands.CollectorCommandQueue>();
+        services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Collection.DataSources.CreateDataSourceJob>();
+        services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Collection.DataSources.TestDataSourceConnectionJob>();
         services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Collection.Ingestion.NormaliseEventsJob>();
         services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Collection.Ingestion.NormaliseStateJob>();
         services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Collection.Ingestion.IngestionSweepJob>();
@@ -63,6 +67,7 @@ public sealed class CoreModule : IModule
         Lepide.Core.Audit.AuditLogEndpoints.Map(api);
         Lepide.Core.Settings.InstallationSettingsEndpoints.Map(api);
         Collection.CollectorsEndpoints.Map(api);
+        Collection.DataSources.DataSourcesEndpoints.Map(api);
     }
 
     public void MapCollectorEndpoints(IEndpointRouteBuilder collector) => Collection.CollectorProtocolEndpoints.Map(collector);

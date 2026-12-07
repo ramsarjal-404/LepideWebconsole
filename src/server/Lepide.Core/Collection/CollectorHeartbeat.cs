@@ -27,6 +27,9 @@ public static partial class CollectorProtocolEndpoints
         collector.MapPost("/batches", BatchesAsync).RequireCollector().DisableAntiforgery();
         collector.MapPost("/checkpoints", CheckpointsAsync).RequireCollector();
         collector.MapGet("/config", ConfigAsync).RequireCollector();
+        collector.MapGet("/commands", CommandsAsync).RequireCollector();
+        collector.MapPost("/commands/{id:guid}/result", CommandResultAsync).RequireCollector();
+        collector.MapGet("/credentials/{reference}", CredentialAsync).RequireCollector();
     }
 
     private static async Task<IResult> HeartbeatAsync(HeartbeatRequest body, TenantSession session, CollectorCaller caller, TimeProvider time, CancellationToken ct)
@@ -63,7 +66,9 @@ public static partial class CollectorProtocolEndpoints
             session.Publish("core.collector.status_changed.v1", new { collectorId, status = "online", previous }, "collector", collectorId.ToString());
         }
 
+        var waiting = await session.ScalarAsync<long>(
+            "select count(*) from core.collector_commands where collector_id = $1 and status = 'queued' and not_after > $2", ct, collectorId, now);
         await session.CommitAsync(ct);
-        return Results.Ok(new HeartbeatResponse(now, etag, 0));
+        return Results.Ok(new HeartbeatResponse(now, etag, (int)waiting));
     }
 }

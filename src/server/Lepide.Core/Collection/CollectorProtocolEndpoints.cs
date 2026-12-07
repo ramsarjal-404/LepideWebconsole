@@ -49,7 +49,7 @@ public static partial class CollectorProtocolEndpoints
     /// is the same 401. Signs the collector's certificate and marks the token used in one tenant transaction.
     /// </summary>
     private static async Task<IResult> EnrolAsync(EnrolRequest body, TenantSession session, TenantContext tenant, CollectorCertificateAuthority authority,
-        TimeProvider time, CancellationToken ct)
+        TimeProvider time, Commands.CommandSigner signer, CancellationToken ct)
     {
         var token = body.Token ?? "";
         if (!TryParseToken(token, out var shortId) || shortId != tenant.Tenant.ShortId)
@@ -110,7 +110,7 @@ public static partial class CollectorProtocolEndpoints
             session.Publish("core.collector.status_changed.v1", new { collectorId, status = "pending", enrolled = true }, "collector", collectorId.ToString());
             await session.CommitAsync(ct);
 
-            return Results.Ok(new EnrolResponse(collectorId, issued.CertificatePem, issued.CaCertificatePem, [], HeartbeatSeconds));
+            return Results.Ok(new EnrolResponse(collectorId, issued.CertificatePem, issued.CaCertificatePem, await signer.PublicKeysAsync(ct), HeartbeatSeconds));
         }
     }
 

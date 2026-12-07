@@ -81,6 +81,8 @@ public sealed class AuditLogTests(ServerFixture server) : IClassFixture<ServerFi
     [
         "POST /api/v1/auth/sign-in",
         "POST /api/v1/application-url/check",
+        "POST /api/v1/data-sources/test-connection",
+        "POST /api/v1/data-sources/{id}/test-connection",
         "POST /api/v1/testing/advance-time",
         "POST /api/v1/testing/run-job/{type}",
         "PUT /api/v1/testing/entitlements",
@@ -101,6 +103,7 @@ public sealed class AuditLogTests(ServerFixture server) : IClassFixture<ServerFi
         var marked = server.Factory.Services.GetRequiredService<IEnumerable<EndpointDataSource>>().SelectMany(s => s.Endpoints).OfType<RouteEndpoint>()
             .Where(e => e.Metadata.GetMetadata<NoAuditEntryAttribute>() is not null)
             .SelectMany(e => (e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? []).Select(m => $"{m} /{e.RoutePattern.RawText!.Trim('/')}"))
+            .Select(r => System.Text.RegularExpressions.Regex.Replace(r, "\\{(\\w+):\\w+\\}", "{$1}"))
             .ToHashSet();
 
         Assert.Equal(Exempt.Order(), marked.Order());
@@ -222,6 +225,29 @@ public sealed class AuditLogTests(ServerFixture server) : IClassFixture<ServerFi
         await Expect("POST /api/v1/licence/activate", () => admin.PostContentAsync("/api/v1/licence/activate",
             TestLicences.Form(TestLicences.File("LIC-24", 1, now.AddDays(-1), now.AddDays(400)))));
         await Expect("POST /api/v1/licence/refresh", () => admin.PostAsync("/api/v1/licence/refresh"));
+
+        // Data sources (M2).
+        var collectorToken = (await admin.JsonAsync(HttpMethod.Post, "/api/v1/collectors/enrolment-tokens", new { }, System.Net.HttpStatusCode.Created)).GetProperty("token").GetString()!;
+        using var collector = new Collection.FakeCollector(server);
+        await collector.EnrolAsync(collectorToken);
+        await collector.HeartbeatAsync();
+        server.Factory.Services.GetRequiredService<Lepide.Infrastructure.Testing.IEntitlementOverrides>().Set(server.TenantA.Id,
+            new Lepide.Infrastructure.Testing.EntitlementOverride(null, null, new Dictionary<string, long?> { ["active_directory_domains"] = 1000 }));
+        await Expect("POST /api/v1/data-sources", () => admin.PostAsync("/api/v1/data-sources", new
+        {
+            kind = "active_directory", domainName = $"a{Guid.NewGuid():N}"[..12] + ".corp.example.com", account = "svc-lepide@corp.example.com", password = "Lab-Only-Audit-Secret-1",
+            collectorId = collector.CollectorId, startNow = true,
+        }));
+        var sourceId = await Collection.CollectionSetup.NewSourceAsync(server, server.TenantA, collector.CollectorId);
+        var sourceVersion = (await admin.JsonAsync(HttpMethod.Get, $"/api/v1/data-sources/{sourceId}")).GetProperty("version").GetInt32();
+        await Expect("PATCH /api/v1/data-sources/{id}", () => admin.PatchAsync($"/api/v1/data-sources/{sourceId}", new { name = $"audit-{sourceId:N}"[..16], version = sourceVersion }));
+        await Expect("POST /api/v1/data-sources/{id}/stop", () => admin.PostAsync($"/api/v1/data-sources/{sourceId}/stop"));
+        await Expect("POST /api/v1/data-sources/{id}/start", () => admin.PostAsync($"/api/v1/data-sources/{sourceId}/start"));
+        var controllerId = Guid.NewGuid();
+        await TestUsers.ExecOn(server, server.TenantA, "insert into core.domain_controllers (id, data_source_id, name, ip) values ($1, $2, 'dc01.lab.lepide.test', '192.0.2.10')", controllerId, sourceId);
+        await Expect("PATCH /api/v1/data-sources/{id}/domain-controllers/{controllerId}", () => admin.PatchAsync(
+            $"/api/v1/data-sources/{sourceId}/domain-controllers/{controllerId}", new { preferred = true, version = 1 }));
+        await Expect("DELETE /api/v1/data-sources/{id}", () => admin.DeleteAsync($"/api/v1/data-sources/{sourceId}"));
 
         var missing = MutatingRoutes().Where(r => !Exempt.Contains(r) && !covered.ContainsKey(r)).ToList();
         Assert.True(missing.Count == 0, "No recipe in TC-CORE-24 for: " + string.Join(", ", missing));

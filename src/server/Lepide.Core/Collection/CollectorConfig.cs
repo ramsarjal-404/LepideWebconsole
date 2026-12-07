@@ -25,7 +25,7 @@ public static partial class CollectorProtocolEndpoints
     public const long DefaultBufferLimitBytes = 10L * 1024 * 1024 * 1024;
 
     private static async Task<IResult> ConfigAsync(HttpContext http, TenantSession session, CollectorCaller caller, ISettings settings, ISecretVault vault,
-        ControlPlane controlPlane, ServerIdentity server, CancellationToken ct)
+        ControlPlane controlPlane, ServerIdentity server, Commands.CommandSigner signer, CancellationToken ct)
     {
         var collectorId = caller.CollectorId!.Value;
         var sources = new JsonArray();
@@ -87,7 +87,7 @@ public static partial class CollectorProtocolEndpoints
             ["autoUpdate"] = false,
             ["latestVersion"] = ProductVersion.Current,
             ["serverThumbprints"] = new JsonArray(server.Thumbprint),
-            ["commandKeys"] = new JsonArray(),
+            ["commandKeys"] = new JsonArray((await signer.PublicKeysAsync(ct)).Select(k => (JsonNode)new JsonObject { ["keyId"] = k.KeyId, ["publicKey"] = k.PublicKey }).ToArray()),
             ["sources"] = sources,
         };
 

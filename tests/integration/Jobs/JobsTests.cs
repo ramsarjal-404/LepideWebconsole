@@ -65,6 +65,22 @@ public sealed class JobsTests(ServerFixture server) : IClassFixture<ServerFixtur
     }
 
     [Fact]
+    public async Task A_job_that_ends_with_a_problem_fails_at_once_without_retries_and_keeps_the_problem()
+    {
+        var marker = NewMarker();
+        var id = await EnqueueAsync("test.flaky", new JsonObject { ["marker"] = marker, ["refuse"] = true });
+
+        var outcome = Assert.Single(await RunDueAsync("test.flaky"));
+
+        Assert.Equal("failed", outcome.Status);
+        Assert.Equal("failed", await StatusAsync(id));
+        Assert.Equal("validation.failed:refused 1", await TestUsers.Scalar<string>(server, server.TenantA,
+            "select (error ->> 'code') || ':' || (error ->> 'detail') from core.jobs where id = $1", id));
+        server.Time.Advance(TimeSpan.FromMinutes(10));
+        Assert.Empty(await RunDueAsync("test.flaky"));
+    }
+
+    [Fact]
     public async Task A_job_that_fails_every_attempt_ends_failed_with_an_error_category()
     {
         var id = await EnqueueAsync("test.flaky", new JsonObject { ["marker"] = NewMarker(), ["failTimes"] = 9 });

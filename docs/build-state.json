@@ -123,7 +123,8 @@
         "audit-event store (Auditor): migration 0007 with auditor.audit_events partitioned by month and created only through the security-definer auditor.ensure_partition, event_batches, source_coverage, account_activity; IAuditEventSink deciding stored/duplicate/older_than_retention/invalid per record, lockouts kept once within 30 seconds, batch_recorded event; auditor.partitions.ensure job (TC-AUD-P-02, 03, 06, 07)",
         "collector protocol (Core): migration 0006 (collectors, tokens, sources, domains, controllers, checkpoints, ingestion batches/payloads/quarantine, health events, scan runs, identities, resources, edges, closure); collector certificate authority (ECDSA P-384, RSA 3072 client certificates); enrolment tokens and POST /collector/v1/enrol; client-certificate authentication of /collector/v1 with tenant check; heartbeat, batches (limits, schema version, sequence, back-pressure, duplicates), checkpoints, config with ETag and credentials encrypted to the collector (TC-COLL-01, 02, 03 batches part, 04)",
         "ingestion normalisation: events lane (time rules, quarantine with raw bytes, sink refusals, health records and scan markers, stuck batches, unlimited retries with doubling delay, ingestion_failed after three), state lane (identities with placeholders and take-over, Domain Users as broad, resources with late parents, memberships add/remove/replace with member_of edges and permission.changed events, incremental nested closure, gap wait of 10 minutes, rejection after a schema failure or three attempts), scan closure with suspicious-deletion guard, core.ingestion.sweep every minute (TC-COLL-06 a b c d f, 15, 16, 31, 33)",
-        "lab scripts (small lab, D-M2-01): LabSafety.psm1 guards (lab host names, lab.lepide.test or workgroup, 192.0.2.0/24 only), new-lab-vms.ps1 (internal switch, no NAT, dc01/fs01 from an ISO the user supplies), build-domain.ps1 (forest, -Scale small/full objects, audit policy and SACL, manifest), run-changes.ps1 (M2 directory and lockout changes with an expected-results manifest); not yet run: Hyper-V awaits IT approval"
+        "lab scripts (small lab, D-M2-01): LabSafety.psm1 guards (lab host names, lab.lepide.test or workgroup, 192.0.2.0/24 only), new-lab-vms.ps1 (internal switch, no NAT, dc01/fs01 from an ISO the user supplies), build-domain.ps1 (forest, -Scale small/full objects, audit policy and SACL, manifest), run-changes.ps1 (M2 directory and lockout changes with an expected-results manifest); not yet run: Hyper-V awaits IT approval",
+        "collector commands and Active Directory data sources (server side): migration 0008 (core.command_keys, core.collector_commands, data_sources.removed_at); the tenant's Ed25519 command key in the vault (command_signing), envelopes signed over all nine fields with RFC 8785 JSON and listed as commandKeys at enrolment and in config; GET /collector/v1/commands (30-second long poll, 10 at most, delivered once, expired ones skipped), POST /commands/{id}/result, GET /credentials/{reference}?commandId= (once, to that collector, while delivered, write credentials only for action kinds); heartbeat commandsWaiting; /api/v1/data-sources summary, list, get, add (pending secret, connection_test through the collector, then source + domain row + promoted secret in one job), test before saving and test saved, PATCH, start, stop, remove (identities and resources marked deleted, edges closed, secret deleted, name free again), domain controllers list and PATCH; JobFailedException ends a job at once with a problem document (TC-COLL-03 credential part, TC-COLL-26 for Active Directory, TC-COLL-30 server-side signature checks)"
       ],
       "note": "Built and tested against fixtures; cannot close until the M2 lab (Windows Server VMs) exists",
       "decisionsSoFar": [
@@ -133,17 +134,26 @@
         "D-M2-04: auditor.partitions.ensure runs daily at 00:30 UTC, not monthly; a missing month never loses an event because the sink creates any month it needs",
         "D-M2-05: the sink treats the first record's data source as the batch's source; MemberIdentityId is resolved by Core's ingestion; the sink inserts with unnest of typed arrays rather than COPY",
         "D-M2-06: a batch sequence used twice answers 409 conflict.sequence (the spec names no code)",
-        "D-M2-07: commandKeys is empty until signed collector commands are built (Ed25519 signing keys per tenant)",
         "D-M2-08: well-known and unresolved placeholders have data_source_id null (one per SID per tenant), not the batch's source",
         "D-M2-09: the state lane processes identities, resources and memberships in M2; permissions and module streams wait staged until the file-server connector (M3/M4) and module handlers exist",
         "D-M2-10: the normalisation jobs are queued per source with the source ID as idempotency key; core.ingestion.sweep (every minute) queues the lane of any source with a due staged batch, which also covers a batch staged while its lane was running",
         "D-M2-11: state records are upserted one statement per record (not COPY into a temporary table); to revisit with TC-COLL-29's performance run",
-        "D-M2-12: a scan's scan_finished marker is held in scan_runs.finish_marker until every named sequence is processed"
+        "D-M2-12: a scan's scan_finished marker is held in scan_runs.finish_marker until every named sequence is processed",
+        "D-M2-07 (replaced): commandKeys lists the tenant's current command key; the key is made on first use and its private half is a vault secret of purpose command_signing",
+        "D-M2-13: envelope times are UTC to the millisecond (stored truncated) so the envelope rebuilt from the row is byte-for-byte the signed text; the long poll and Send wait in real time, the expiry uses the server clock",
+        "D-M2-14: GET /collector/v1/commands accepts waitSeconds (0 to 30, default 30) so tests and a collector shutting down need not hold a 30-second poll",
+        "D-M2-15: a write credential is recognised by its vault purpose data_source_write (the remediation-account table comes with M8); every refused credential read is the same 404 not_found.command",
+        "D-M2-16: a removed source keeps its row with removed_at (its identities and resources still point at it); the kind-and-name unique index applies to sources not removed",
+        "D-M2-17: the collector-side failures of a connection test are problems the spec does not name: 503 unavailable.collector_offline, 504 unavailable.collector_timed_out, 502 unavailable.collector_failed",
+        "D-M2-18: POST /data-sources is audited by its job (core.data_source.created, outcome failure when the test does not pass); the two test-connection endpoints change nothing and carry no audit entry",
+        "D-M2-19: POST /data-sources audits the request itself (core.data_source.add_requested) because core.md 9.11 exempts only connection tests; the job audits the outcome (created, or failure)"
       ],
       "openItems": [
         "reconcile scan after a rejected state batch or a sequence gap (needs core.scan.run and collector commands); TC-COLL-06d asserts the rejection and the health event only",
         "ingestion_gap warning for a missing events sequence after 10 minutes; resource path recompute for moved directory units (TC-COLL-08); core.ingestion.reprocess and the /ingestion endpoints (TC-COLL-06e)",
-        "heartbeat per-source state not yet mapped to source health (core.source.evaluate_health)"
+        "heartbeat per-source state not yet mapped to source health (core.source.evaluate_health)",
+        "data sources not yet built: PUT /data-sources/{id}/connection, detect-domain, scan, bulk, health, native-auditing/check, domain-controllers/rescan, shares; ICollectorCommands for modules (module kinds); command results kept 30 days then pruned",
+        "the AD connector in the collector (Lepide.Collector.ActiveDirectory): command loop with the five envelope checks and completed list, connection test, DC discovery, DirSync and event mapping against fixtures"
       ],
       "defectsFound": [
         "M2-D1 (sev 2): an enrolment token whose random part contained '_' (about half of all tokens) was refused, because enrol split the token on every '_'. Failing unit test EnrolmentTokenTests first; fixed by splitting on the first two separators and checking the base64url alphabet",
@@ -154,14 +164,14 @@
     }
   },
   "lastGate": {
-    "command": "build.ps1 ci (restore to integration), then build.ps1 openapi (reviewed: adds the five /api/v1/collectors paths only), contract and e2e",
-    "date": "2026-12-03",
+    "command": "build.ps1 ci (restore to integration), contract and e2e; openapi reviewed: adds the nine /api/v1/data-sources paths only",
+    "date": "2026-12-07",
     "result": "passed",
     "counts": {
       "unitServer": 57,
       "unitWeb": 64,
       "architecture": 30,
-      "integration": 147,
+      "integration": 162,
       "contract": 1,
       "e2e": 32
     },

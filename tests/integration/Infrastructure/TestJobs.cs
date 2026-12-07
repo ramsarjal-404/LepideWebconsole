@@ -28,6 +28,11 @@ public static class TestJobs
         public Task<JsonNode?> RunAsync(IJobContext context, CancellationToken ct)
         {
             var count = Runs.AddOrUpdate(Marker(context), 1, (_, n) => n + 1);
+            if (context.Payload?["refuse"] is not null)
+            {
+                throw new JobFailedException(new JsonObject { ["status"] = 422, ["code"] = "validation.failed", ["detail"] = "refused " + count });
+            }
+
             if (count <= (context.Payload?["failTimes"]?.GetValue<int>() ?? 0))
             {
                 throw new InvalidOperationException("planned failure " + count);
