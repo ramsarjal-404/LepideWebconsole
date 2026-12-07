@@ -57,8 +57,13 @@ public static partial class CollectorProtocolEndpoints
         {
             // Only sources assigned to this collector are touched; the counts are shown with the source's health (§4.2.1).
             await session.ExecuteAsync(
-                "update core.data_sources set collection_counts = $3::jsonb where id = $1 and collector_id = $2", ct, source.DataSourceId, collectorId,
-                JsonSerializer.Serialize(new { read24h = source.Read24h, droppedFixed24h = source.DroppedFixed24h, droppedByPolicy24h = source.DroppedByPolicy24h, reportedAt = now }));
+                """
+                update core.data_sources set collection_counts = $3::jsonb, collector_state = $4, collector_state_detail = $5,
+                    unreachable_beats = case when $4 = 'unreachable' then unreachable_beats + 1 else 0 end
+                where id = $1 and collector_id = $2
+                """, ct, source.DataSourceId, collectorId,
+                JsonSerializer.Serialize(new { read24h = source.Read24h, droppedFixed24h = source.DroppedFixed24h, droppedByPolicy24h = source.DroppedByPolicy24h, reportedAt = now }),
+                source.State, source.Detail);
         }
 
         if (previous != "online")

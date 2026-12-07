@@ -31,6 +31,7 @@ public static class CoreJobTypes
         new("core.licence.check", "core.licence.check", "10 0 * * *"),
         new("core.licence.meter", "core.licence.meter", "30 1 * * *"),
         new("core.ingestion.sweep", "core.ingestion.sweep", "* * * * *", "Etc/UTC"),
+        new("core.source.evaluate_health", "core.source.evaluate_health", "* * * * *", "Etc/UTC"),
     ];
 }
 

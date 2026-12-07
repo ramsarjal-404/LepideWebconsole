@@ -79,6 +79,25 @@ public sealed class SourceHealth(TenantSession session, TimeProvider time)
         }
     }
 
+    /// <summary>Clears every open event of the source (§9.12 stop: <c>stopped_by_user</c>; removal: <c>source_removed</c>).</summary>
+    public async Task ClearAllAsync(Guid sourceId, string reason, CancellationToken ct = default)
+    {
+        var open = new List<(string Kind, string Key)>();
+        await using (var command = await session.CommandAsync("select kind, occurrence_key from core.source_health_events where data_source_id = $1 and cleared_at is null", ct, sourceId))
+        await using (var reader = await command.ExecuteReaderAsync(ct))
+        {
+            while (await reader.ReadAsync(ct))
+            {
+                open.Add((reader.GetString(0), reader.GetString(1)));
+            }
+        }
+
+        foreach (var (kind, key) in open)
+        {
+            await ClearAsync(sourceId, kind, key, reason, ct);
+        }
+    }
+
     private async Task PublishAsync(string type, Guid id, Guid sourceId, string kind, string severity, string? detail, DateTimeOffset raisedAt,
         DateTimeOffset? clearedAt, string? clearedReason, JsonObject? data, CancellationToken ct)
     {

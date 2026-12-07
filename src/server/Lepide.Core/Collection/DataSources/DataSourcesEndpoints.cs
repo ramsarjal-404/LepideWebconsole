@@ -341,6 +341,11 @@ public static partial class DataSourcesEndpoints
                 stopped_by = case when $3 then null else $5 end, updated_at = $4, version = version + 1
             where id = $1
             """, ct, id, start ? "configuring" : "stopped", start, now, caller.UserId);
+        if (!start)
+        {
+            await new SourceHealth(session, time).ClearAllAsync(id, "stopped_by_user", ct);
+        }
+
         session.Append(new AuditEntry(start ? "core.data_source.started" : "core.data_source.stopped",
             $"{caller.DisplayName} {(start ? "started" : "stopped")} collection from {name}", TargetKind: "data_source", TargetId: id.ToString(), TargetName: name));
         session.Publish("core.data_source.status_changed.v1", new { dataSourceId = id, status = start ? "configuring" : "stopped", previous = status }, "data_source", id.ToString());

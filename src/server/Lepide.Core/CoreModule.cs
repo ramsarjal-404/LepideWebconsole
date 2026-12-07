@@ -31,6 +31,7 @@ public sealed class CoreModule : IModule
         services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Collection.Ingestion.NormaliseEventsJob>();
         services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Collection.Ingestion.NormaliseStateJob>();
         services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Collection.Ingestion.IngestionSweepJob>();
+        services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Collection.SourceHealthJob>();
         services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Jobs.AuditLogVerifyJob>();
         services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Jobs.AuditLogAnchorJob>();
         services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Jobs.AuditLogPruneJob>();
