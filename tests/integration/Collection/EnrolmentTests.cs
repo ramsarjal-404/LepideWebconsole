@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json.Nodes;
 using System.Text.Json;
 using Lepide.Tests.Integration.Infrastructure;
 
@@ -25,6 +26,22 @@ public sealed class EnrolmentTests(ServerFixture server) : IClassFixture<ServerF
 
     private Task<string> StatusAsync(Guid collectorId) =>
         TestUsers.Scalar<string>(server, server.TenantA, "select status from core.collectors where id = $1", collectorId);
+
+    [Fact]
+    public async Task The_collector_learns_its_tenant_from_enrolment_and_from_the_configuration()
+    {
+        var admin = await AdminAsync();
+        var token = (await NewTokenAsync(admin)).GetProperty("token").GetString()!;
+        using var collector = new FakeCollector(server);
+        var enrolled = await collector.EnrolAsync(token);
+
+        var reply = JsonNode.Parse(await enrolled.Content.ReadAsStringAsync())!;
+        var config = JsonNode.Parse(await (await collector.SendAsync(HttpMethod.Get, "/config")).Content.ReadAsStringAsync())!;
+
+        Assert.Equal(server.TenantA.Id.ToString(), reply["tenantId"]!.GetValue<string>());
+        Assert.Equal(server.TenantA.Id.ToString(), config["tenantId"]!.GetValue<string>());
+        Assert.Equal(collector.CollectorId.ToString(), config["collectorId"]!.GetValue<string>());
+    }
 
     [Fact]
     public async Task TC_COLL_01_a_token_enrols_once_and_the_first_heartbeat_makes_the_collector_online()

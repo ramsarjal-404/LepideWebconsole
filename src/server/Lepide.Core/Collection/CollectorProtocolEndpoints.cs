@@ -14,7 +14,7 @@ public sealed record EnrolRequest(string? Token, string? Csr, string? Machine, s
 
 public sealed record CommandKey(string KeyId, string PublicKey);
 
-public sealed record EnrolResponse(Guid CollectorId, string Certificate, string CaCertificate, IReadOnlyList<CommandKey> CommandKeys, int HeartbeatSeconds);
+public sealed record EnrolResponse(Guid CollectorId, string Certificate, string CaCertificate, IReadOnlyList<CommandKey> CommandKeys, int HeartbeatSeconds, Guid TenantId);
 
 /// <summary>The collector protocol (API §4, core-collection.md §4.6, §9.2, §9.3), under <c>/collector/v1</c>.</summary>
 public static partial class CollectorProtocolEndpoints
@@ -110,7 +110,7 @@ public static partial class CollectorProtocolEndpoints
             session.Publish("core.collector.status_changed.v1", new { collectorId, status = "pending", enrolled = true }, "collector", collectorId.ToString());
             await session.CommitAsync(ct);
 
-            return Results.Ok(new EnrolResponse(collectorId, issued.CertificatePem, issued.CaCertificatePem, await signer.PublicKeysAsync(ct), HeartbeatSeconds));
+            return Results.Ok(new EnrolResponse(collectorId, issued.CertificatePem, issued.CaCertificatePem, await signer.PublicKeysAsync(ct), HeartbeatSeconds, tenant.TenantId));
         }
     }
 

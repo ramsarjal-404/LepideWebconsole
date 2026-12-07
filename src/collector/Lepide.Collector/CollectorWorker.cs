@@ -1,14 +1,72 @@
+using System.Security.Cryptography;
+using Lepide.Collector.ActiveDirectory;
+using Lepide.Collector.Commands;
+using Lepide.Collector.Settings;
+using Lepide.Collector.Transport;
+
 namespace Lepide.Collector;
 
-/// <summary>Collector service host. Enrolment, buffer, transport and command execution arrive at M2 and M8.</summary>
-public sealed partial class CollectorWorker(ILogger<CollectorWorker> logger) : BackgroundService
+/// <summary>
+/// Collector service host: reads <c>collector.json</c>, enrols with the token when it has no certificate (core-collection.md §9.2), then runs the
+/// heartbeat and the command loop. Batches and the event buffer arrive with the connectors' state and event mapping.
+/// </summary>
+public sealed partial class CollectorWorker(ILogger<CollectorWorker> logger, CollectorSettingsStore store) : BackgroundService
 {
-    protected override Task ExecuteAsync(CancellationToken stoppingToken)
+    private const string Version = "1.0.0";
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        LogNotEnrolled(logger);
-        return Task.CompletedTask;
+        var settings = store.Load();
+        if (settings is null)
+        {
+            LogNotConfigured(logger);
+            return;
+        }
+
+        try
+        {
+            if (!settings.IsEnrolled)
+            {
+                var enrolled = await new EnrolmentClient(ServerPinning.CreateClient)
+                    .EnrolAsync(settings, Environment.MachineName, Version, Environment.OSVersion.VersionString, Environment.UserName, stoppingToken);
+                store.Save(enrolled);
+                settings = enrolled;
+                LogEnrolled(logger, settings.CollectorId!.Value);
+            }
+        }
+        catch (EnrolmentRefusedException)
+        {
+            LogEnrolmentRefused(logger);
+            return;
+        }
+        catch (HttpRequestException e)
+        {
+            LogServerUnreachable(logger, e);
+            return;
+        }
+
+        using var http = ServerPinning.CreateClient(settings);
+        using var privateKey = RSA.Create();
+        privateKey.ImportFromPem(settings.PrivateKeyPem);
+        var server = new HttpCollectorServer(http, () => privateKey);
+        var machine = Environment.MachineName;
+        var session = new CollectorSession(settings, http, server, identity => new CommandDispatcher(identity, new InMemoryCompletedCommands(),
+            [new ConnectionTestHandler(new LdapDirectoryEnvironment(), server, machine)], new EmptyActionAllowList(), TimeProvider.System), Version);
+        await session.RunAsync((message, e) => LogCallFailed(logger, message, e), stoppingToken);
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Collector started; not enrolled.")]
-    private static partial void LogNotEnrolled(ILogger logger);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Collector started; collector.json is missing, so it is not enrolled.")]
+    private static partial void LogNotConfigured(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Collector {CollectorId} enrolled.")]
+    private static partial void LogEnrolled(ILogger logger, Guid collectorId);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The server refused the enrolment token. Create a new token in the console.")]
+    private static partial void LogEnrolmentRefused(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The server could not be reached to enrol.")]
+    private static partial void LogServerUnreachable(ILogger logger, Exception e);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Message}")]
+    private static partial void LogCallFailed(ILogger logger, string message, Exception? e);
 }

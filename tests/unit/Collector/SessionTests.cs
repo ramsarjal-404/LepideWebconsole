@@ -1,0 +1,82 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+using Lepide.Collector;
+using Lepide.Collector.Commands;
+using Lepide.Collector.Settings;
+using Lepide.Collector.Transport;
+
+namespace Lepide.Tests.Unit.Collector;
+
+public sealed class SessionTests
+{
+    private static readonly Guid Source = Guid.NewGuid();
+
+    private static (CollectorSession Session, FakeServer Server, List<CollectorIdentity> Identities) Make()
+    {
+        var server = new FakeServer();
+        var http = new HttpClient(server) { BaseAddress = new Uri("https://server.example.test/collector/v1/") };
+        var settings = new CollectorSettings { CollectorId = Guid.NewGuid(), TenantId = Guid.NewGuid(), ServerUrl = "https://server.example.test" };
+        var identities = new List<CollectorIdentity>();
+        var session = new CollectorSession(settings, http, new HttpCollectorServer(http, () => RSA.Create(2048)), identity =>
+        {
+            identities.Add(identity);
+            return new CommandDispatcher(identity, new InMemoryCompletedCommands(), [], new EmptyActionAllowList(), TimeProvider.System);
+        }, "1.0.0");
+        return (session, server, identities);
+    }
+
+    [Fact]
+    public async Task The_heartbeat_reports_the_collector_and_returns_the_commands_waiting()
+    {
+        var (session, server, _) = Make();
+        server.HeartbeatReply = new JsonObject { ["commandsWaiting"] = 3 };
+
+        var waiting = await session.HeartbeatAsync(CancellationToken.None);
+
+        Assert.Equal(3, waiting);
+        var sent = JsonNode.Parse(server.Bodies["/collector/v1/heartbeat"])!;
+        Assert.Equal("1.0.0", sent["version"]!.GetValue<string>());
+        Assert.Null(sent["configEtag"]);
+        Assert.False(sent["tamperSuspected"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task A_new_configuration_etag_fetches_the_configuration_and_rebuilds_the_identity_from_it()
+    {
+        var (session, server, identities) = Make();
+        server.HeartbeatReply = new JsonObject { ["configEtag"] = "\"e1\"", ["commandsWaiting"] = 0 };
+
+        await session.HeartbeatAsync(CancellationToken.None);
+
+        Assert.Equal("\"e1\"", session.ConfigEtag);
+        Assert.Equal(1, session.ConfigLoads);
+        Assert.Contains(Source, identities.Last().AssignedSources);
+
+        await session.HeartbeatAsync(CancellationToken.None);
+        Assert.Equal(1, session.ConfigLoads);
+        Assert.Equal("\"e1\"", JsonNode.Parse(server.Bodies["/collector/v1/heartbeat"])!["configEtag"]!.GetValue<string>());
+    }
+
+    private sealed class FakeServer : HttpMessageHandler
+    {
+        public JsonObject HeartbeatReply { get; set; } = new();
+
+        public Dictionary<string, string> Bodies { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            Bodies[path] = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
+            var reply = path.EndsWith("/config", StringComparison.Ordinal)
+                ? new JsonObject
+                {
+                    ["etag"] = "\"e1\"", ["commandKeys"] = new JsonArray(),
+                    ["sources"] = new JsonArray(new JsonObject { ["dataSourceId"] = Source.ToString() }),
+                }
+                : HeartbeatReply;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(reply.ToJsonString(), Encoding.UTF8, "application/json") };
+        }
+    }
+}

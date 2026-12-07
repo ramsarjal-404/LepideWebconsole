@@ -486,11 +486,6 @@
           "SQLitePCLRaw.core": "2.1.13"
         }
       },
-      "System.Diagnostics.EventLog": {
-        "type": "Transitive",
-        "resolved": "10.0.15",
-        "contentHash": "d1ynyO/BvCyi8SI1m6/xASazxrZm20V/mTDJay4qmL947RsA5MEiMk1JWvafw6JX005VVBAHvjWQP1dRRBvYKw=="
-      },
       "System.ServiceProcess.ServiceController": {
         "type": "Transitive",
         "resolved": "10.0.15",
@@ -550,11 +545,16 @@
           "Lepide.Collector.ActiveDirectory": "[1.0.0, )",
           "Microsoft.Data.Sqlite": "[10.0.15, )",
           "Microsoft.Extensions.Hosting": "[10.0.15, )",
-          "Microsoft.Extensions.Hosting.WindowsServices": "[10.0.15, )"
+          "Microsoft.Extensions.Hosting.WindowsServices": "[10.0.15, )",
+          "System.Security.Cryptography.ProtectedData": "[10.0.0, )"
         }
       },
       "lepide.collector.activedirectory": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "System.Diagnostics.EventLog": "[10.0.15, )",
+          "System.DirectoryServices.Protocols": "[10.0.15, )"
+        }
       },
       "lepide.contracts": {
         "type": "Project"
@@ -703,6 +703,18 @@
           "Serilog.Sinks.Debug": "3.0.0",
           "Serilog.Sinks.File": "7.0.0"
         }
+      },
+      "System.Diagnostics.EventLog": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.15, )",
+        "resolved": "10.0.15",
+        "contentHash": "d1ynyO/BvCyi8SI1m6/xASazxrZm20V/mTDJay4qmL947RsA5MEiMk1JWvafw6JX005VVBAHvjWQP1dRRBvYKw=="
+      },
+      "System.DirectoryServices.Protocols": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.15, )",
+        "resolved": "10.0.15",
+        "contentHash": "VEiti20nQKFx5SjmlxaLJ3mPpDInxH6D2J2jislLF1pmp3aKyrh87E/pqczt1P9f0Pdc5QbpySnEJcniDKjmCg=="
       },
       "System.Security.Cryptography.ProtectedData": {
         "type": "CentralTransitive",

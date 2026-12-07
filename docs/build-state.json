@@ -126,7 +126,8 @@
         "lab scripts (small lab, D-M2-01): LabSafety.psm1 guards (lab host names, lab.lepide.test or workgroup, 192.0.2.0/24 only), new-lab-vms.ps1 (internal switch, no NAT, dc01/fs01 from an ISO the user supplies), build-domain.ps1 (forest, -Scale small/full objects, audit policy and SACL, manifest), run-changes.ps1 (M2 directory and lockout changes with an expected-results manifest); not yet run: Hyper-V awaits IT approval",
         "collector commands and Active Directory data sources (server side): migration 0008 (core.command_keys, core.collector_commands, data_sources.removed_at); the tenant's Ed25519 command key in the vault (command_signing), envelopes signed over all nine fields with RFC 8785 JSON and listed as commandKeys at enrolment and in config; GET /collector/v1/commands (30-second long poll, 10 at most, delivered once, expired ones skipped), POST /commands/{id}/result, GET /credentials/{reference}?commandId= (once, to that collector, while delivered, write credentials only for action kinds); heartbeat commandsWaiting; /api/v1/data-sources summary, list, get, add (pending secret, connection_test through the collector, then source + domain row + promoted secret in one job), test before saving and test saved, PATCH, start, stop, remove (identities and resources marked deleted, edges closed, secret deleted, name free again), domain controllers list and PATCH; JobFailedException ends a job at once with a problem document (TC-COLL-03 credential part, TC-COLL-26 for Active Directory, TC-COLL-30 server-side signature checks)",
         "Active Directory connector, collector side (against fakes of the network and directory): the collector's command layer (CanonicalJson RFC 8785, CommandEnvelope, CommandDispatcher making the five checks of section 9.3 in order, completed list in memory and in SQLite kept 7 days for action_step and 24 hours otherwise, empty action allow-list, CommandLoop with ICollectorServer and ICredentialReader), ConnectionTestHandler and DiscoverControllersHandler; Lepide.Collector.ActiveDirectory has AccountName (section 9.8.8), the six-check ConnectionTestEvaluator (section 9.8.6, exact messages and fields, skipped after a failure, native auditing decided on evidence) and ControllerDiscovery (section 9.8.5, preferred controller, upn suffixes) over IDirectoryEnvironment and IDiscoverySource; a signature made by the server's CommandSigner is verified by the collector in a unit test (ACT-SEC-06 collector side, TC-COLL-11 for Active Directory)",
-        "collector transport and real directory access (lab-verified only): HttpCollectorServer (commands long poll, results, credential read with RSA-OAEP-256 + AES-GCM decryption, 404 as null), LdapAccess (Negotiate, LDAPS then 389 with signing and sealing, sub-code parsing), LdapDirectoryEnvironment (DNS SRV, TCP, bind, DirSync probe, Security log through EventLogSession, rootDSE domain info), ActiveDirectoryDiscoverySource (SRV, DC accounts, sites, PDC, DsGetSiteName, uPNSuffixes); unit tests cover decryption against the server's EncryptTo, the HTTP shapes, sub-code and naming-context parsing"
+        "collector transport and real directory access (lab-verified only): HttpCollectorServer (commands long poll, results, credential read with RSA-OAEP-256 + AES-GCM decryption, 404 as null), LdapAccess (Negotiate, LDAPS then 389 with signing and sealing, sub-code parsing), LdapDirectoryEnvironment (DNS SRV, TCP, bind, DirSync probe, Security log through EventLogSession, rootDSE domain info), ActiveDirectoryDiscoverySource (SRV, DC accounts, sites, PDC, DsGetSiteName, uPNSuffixes); unit tests cover decryption against the server's EncryptTo, the HTTP shapes, sub-code and naming-context parsing",
+        "collector service wiring: collector.json store (enrolment token and private key protected with DPAPI machine scope), EnrolmentClient (RSA 3072 key, PKCS#10 request, token cleared after enrolment, a machine with a certificate ignores a new token), server-certificate pinning by SHA-256 thumbprint, CollectorSession (heartbeat every heartbeatSeconds, configuration fetch when the etag differs, dispatcher rebuilt from the configuration, 30-second command poll, retry after a failed call), CollectorWorker enrols and runs it with the connection_test handler; the server now returns tenantId in the enrol response and tenantId and collectorId in the configuration so the collector can make check 4 of section 9.3"
       ],
       "note": "Built and tested against fixtures; cannot close until the M2 lab (Windows Server VMs) exists",
       "decisionsSoFar": [
@@ -150,14 +151,15 @@
         "D-M2-18: POST /data-sources is audited by its job (core.data_source.created, outcome failure when the test does not pass); the two test-connection endpoints change nothing and carry no audit entry",
         "D-M2-19: POST /data-sources audits the request itself (core.data_source.add_requested) because core.md 9.11 exempts only connection tests; the job audits the outcome (created, or failure)",
         "D-M2-20: the collector has its own RFC 8785 writer (CanonicalJson) instead of referencing the server's; a unit test signs on the server and verifies in the collector, so drift fails a test",
-        "D-M2-21: the connector's network and directory access sits behind IDirectoryEnvironment and IDiscoverySource; the LDAP, DNS and event-log implementations are written and verified in the lab, never against a real domain"
+        "D-M2-21: the connector's network and directory access sits behind IDirectoryEnvironment and IDiscoverySource; the LDAP, DNS and event-log implementations are written and verified in the lab, never against a real domain",
+        "D-M2-22: the collector's private key is kept in collector.json protected with DPAPI (machine scope) instead of the machine certificate store of section 9.2 step 3; to move to a non-exportable store key before M2 closes if the lab or A-04 requires it"
       ],
       "openItems": [
         "reconcile scan after a rejected state batch or a sequence gap (needs core.scan.run and collector commands); TC-COLL-06d asserts the rejection and the health event only",
         "ingestion_gap warning for a missing events sequence after 10 minutes; resource path recompute for moved directory units (TC-COLL-08); core.ingestion.reprocess and the /ingestion endpoints (TC-COLL-06e)",
         "heartbeat per-source state not yet mapped to source health (core.source.evaluate_health)",
         "data sources not yet built: PUT /data-sources/{id}/connection, detect-domain, scan, bulk, health, native-auditing/check, domain-controllers/rescan, shares; ICollectorCommands for modules (module kinds); command results kept 30 days then pruned",
-        "Active Directory connector still to build: enrolment and certificate store in the collector, Program wiring of the command loop, handlers for detect_domain, check_native_auditing, scan_now, credentials for discover_controllers (payload names no credentialRef yet), DirSync state mapping (TC-COLL-08), event mapping (TC-COLL-09, 10); LdapDirectoryEnvironment, ActiveDirectoryDiscoverySource and DnsSrv have never run against a directory"
+        "Active Directory connector still to build: the events buffer and batch upload, certificate renewal, handlers for detect_domain, check_native_auditing, scan_now, discover_controllers credentials (payload names no credentialRef yet), DirSync state mapping (TC-COLL-08), event mapping (TC-COLL-09, 10); LdapDirectoryEnvironment, ActiveDirectoryDiscoverySource, DnsSrv and the pinned TLS client have never run against a server or directory"
       ],
       "defectsFound": [
         "M2-D1 (sev 2): an enrolment token whose random part contained '_' (about half of all tokens) was refused, because enrol split the token on every '_'. Failing unit test EnrolmentTokenTests first; fixed by splitting on the first two separators and checking the base64url alphabet",
@@ -168,20 +170,18 @@
     }
   },
   "lastGate": {
-    "command": "build.ps1 lint, build, unit, architecture after the collector transport slice; integration, contract and e2e not rerun (no server file changed)",
+    "command": "build.ps1 ci (restore to integration), contract and e2e after regenerating lock files for System.Diagnostics.EventLog",
     "date": "2026-12-07",
     "result": "passed",
     "counts": {
-      "unitServer": 131,
+      "unitServer": 144,
       "unitWeb": 64,
       "architecture": 30,
-      "integration": 162,
+      "integration": 163,
       "contract": 1,
       "e2e": 32
     },
-    "skipped": [
-      "integration, contract and e2e: not rerun for this slice (server untouched); full counts are from fd2c5d5"
-    ]
+    "skipped": []
   },
   "openDefects": [
     {

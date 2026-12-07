@@ -25,7 +25,7 @@ public static partial class CollectorProtocolEndpoints
     public const long DefaultBufferLimitBytes = 10L * 1024 * 1024 * 1024;
 
     private static async Task<IResult> ConfigAsync(HttpContext http, TenantSession session, CollectorCaller caller, ISettings settings, ISecretVault vault,
-        ControlPlane controlPlane, ServerIdentity server, Commands.CommandSigner signer, CancellationToken ct)
+        ControlPlane controlPlane, ServerIdentity server, Commands.CommandSigner signer, TenantContext tenant, CancellationToken ct)
     {
         var collectorId = caller.CollectorId!.Value;
         var sources = new JsonArray();
@@ -82,6 +82,8 @@ public static partial class CollectorProtocolEndpoints
 
         var document = new JsonObject
         {
+            ["tenantId"] = tenant.TenantId.ToString(),
+            ["collectorId"] = collectorId.ToString(),
             ["heartbeatSeconds"] = await settings.GetAsync<int>(CoreSettings.HeartbeatSeconds, ct),
             ["bufferLimitBytes"] = DefaultBufferLimitBytes,
             ["autoUpdate"] = false,
