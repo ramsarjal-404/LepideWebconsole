@@ -84,7 +84,7 @@ public sealed class DirectoryStateMapperTests
 
         Assert.False(identity["enabled"]!.GetValue<bool>());
         Assert.Null(identity["passwordLastSetAt"]);
-        Assert.Equal("bob", identity["displayName"] is null ? "bob" : identity["name"]!.GetValue<string>());
+        Assert.Equal("bob", identity["name"]!.GetValue<string>());
     }
 
     [Fact]
@@ -221,7 +221,7 @@ public sealed class DirectoryStateMapperTests
         var edges = Mapper.Map([group], Observed).Memberships;
 
         Assert.Equal(2, edges.Count);
-        Assert.Equal(["add", "remove"], edges.Select(e => e["op"]!.GetValue<string>()).Order().Select((_, i) => i == 0 ? "add" : "remove"));
+        Assert.Equal(["add", "remove"], edges.Select(e => e["op"]!.GetValue<string>()).Order());
         var add = edges.Single(e => e["op"]!.GetValue<string>() == "add");
         var remove = edges.Single(e => e["op"]!.GetValue<string>() == "remove");
         Assert.Equal(Ann.ToString("D"), add["member"]!["sourceKey"]!.GetValue<string>());
