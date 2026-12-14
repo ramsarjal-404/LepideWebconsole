@@ -24,6 +24,7 @@ public sealed class CoreModule : IModule
         services.AddScoped<Collection.Ingestion.ScanRuns>();
         services.AddScoped<Collection.Commands.CommandSigner>();
         services.AddScoped<Collection.Commands.CollectorCommandQueue>();
+        services.AddScoped<Collection.CollectorConfigService>();
         services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Collection.DataSources.CreateDataSourceJob>();
         services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Collection.DataSources.TestDataSourceConnectionJob>();
         services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Collection.DataSources.DataSourceCommandJob>();
@@ -77,6 +78,7 @@ public sealed class CoreModule : IModule
         Lepide.Core.Settings.InstallationSettingsEndpoints.Map(api);
         Collection.CollectorsEndpoints.Map(api);
         Collection.DataSources.DataSourcesEndpoints.Map(api);
+        Collection.FileAuditing.FileAuditingEndpoints.Map(api);
         Notifications.NotificationsEndpoints.Map(api);
     }
 

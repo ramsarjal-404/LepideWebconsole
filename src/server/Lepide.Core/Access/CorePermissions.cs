@@ -35,6 +35,8 @@ public static class CorePermissions
     public const string DataSourcesManage = "core.data_sources.manage";
     public const string CollectorsView = "core.collectors.view";
     public const string CollectorsManage = "core.collectors.manage";
+    public const string FileAuditingView = "core.file_auditing.view";
+    public const string FileAuditingManage = "core.file_auditing.manage";
     public const string NotificationsView = "core.notifications.view";
     public const string NotificationsManage = "core.notifications.manage";
     public const string IdentitiesView = "core.identities.view";
@@ -74,6 +76,8 @@ public static class CorePermissions
         P(DataSourcesManage, "Add, change, test, start, stop, scan and remove data sources; change domain controllers", false, [PlatformAdmin]),
         P(CollectorsView, "See collectors, their status and the connection details", false, [PlatformAdmin, ProductAdmin, Auditor]),
         P(CollectorsManage, "Create enrolment tokens, download the installer, ask a collector to update, revoke a collector, change collector settings", true, [PlatformAdmin]),
+        P(FileAuditingView, "See file-server audit rules, policies and user groups", false, [PlatformAdmin, ProductAdmin, Auditor]),
+        P(FileAuditingManage, "Add, change, enable, disable and remove them", false, [PlatformAdmin]),
         P(NotificationsView, "See notification settings, channels, rules and the sent log", false, [PlatformAdmin, ProductAdmin, Auditor]),
         P(NotificationsManage, "Change email delivery and component rules; send a test", false, [PlatformAdmin]),
         P(IdentitiesView, "Search and read identities", false, [PlatformAdmin, ProductAdmin, Analyst, Auditor]),

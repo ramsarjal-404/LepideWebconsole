@@ -287,7 +287,8 @@ public static partial class DataSourcesEndpoints
 
     // ---- Changing ----
 
-    private static async Task<IResult> UpdateAsync(Guid id, UpdateDataSourceRequest body, TenantSession session, Caller caller, TimeProvider time, CancellationToken ct)
+    private static async Task<IResult> UpdateAsync(Guid id, UpdateDataSourceRequest body, TenantSession session, CollectorConfigService configs, Caller caller, TimeProvider time,
+        CancellationToken ct)
     {
         var name = body.Name?.Trim();
         if (name is { Length: 0 or > 255 })
@@ -347,6 +348,12 @@ public static partial class DataSourcesEndpoints
         {
             await session.RollbackAsync(ct);
             return AccessData.Conflict("conflict.duplicate", "Another data source of this kind has this name.");
+        }
+
+        if (body.PolicyId is not null && await session.ScalarAsync<Guid?>("select collector_id from core.data_sources where id = $1", ct, id) is { } collectorId)
+        {
+            // §9.10 "Taking effect": the collector's next heartbeat sees a new entity tag and fetches the new filters.
+            await configs.RefreshAsync(collectorId, ct);
         }
 
         var shown = name ?? parts[2];

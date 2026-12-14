@@ -256,6 +256,37 @@ public sealed class AuditLogTests(ServerFixture server) : IClassFixture<ServerFi
         await Expect("PUT /api/v1/data-sources/{id}/connection", () => admin.PutAsync($"/api/v1/data-sources/{sourceId}/connection", new { account = "svc2@corp.example.com", version = connectionVersion }));
         await Expect("DELETE /api/v1/data-sources/{id}", () => admin.DeleteAsync($"/api/v1/data-sources/{sourceId}"));
 
+        // File auditing.
+        async Task<JsonElement> Created(HttpResponseMessage? response) => JsonDocument.Parse(await response!.Content.ReadAsStringAsync()).RootElement;
+        var memberId = Guid.NewGuid();
+        var memberSource = await Collection.CollectionSetup.NewSourceAsync(server, server.TenantA, null);
+        await TestUsers.ExecOn(server, server.TenantA,
+            "insert into core.identities (id, data_source_id, source_key, kind, sid, name, first_seen_at, last_seen_at) values ($1, $2, 'u', 'user', 'S-1-5-21-1-2-3-1001', 'member', now(), now())",
+            memberId, memberSource);
+        HttpResponseMessage? made = null;
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        await Expect("POST /api/v1/file-audit-user-groups", async () => made = await admin.PostAsync("/api/v1/file-audit-user-groups",
+            new { name = $"Team {tag}", memberIdentityIds = new[] { memberId } }));
+        var userGroup = await Created(made);
+        await Expect("PUT /api/v1/file-audit-user-groups/{id}", () => admin.PutAsync($"/api/v1/file-audit-user-groups/{userGroup.GetProperty("id").GetGuid()}",
+            new { name = $"Team {tag} 2", memberIdentityIds = new[] { memberId }, version = userGroup.GetProperty("version").GetInt32() }));
+        await Expect("POST /api/v1/file-audit-policies", async () => made = await admin.PostAsync("/api/v1/file-audit-policies", new { name = $"Policy {tag}" }));
+        var policy = await Created(made);
+        var policyId = policy.GetProperty("id").GetGuid();
+        await Expect("PUT /api/v1/file-audit-policies/{id}", () => admin.PutAsync($"/api/v1/file-audit-policies/{policyId}",
+            new { name = $"Policy {tag} 2", version = policy.GetProperty("version").GetInt32() }));
+        var ruleBody = new { name = $"Rule {tag}", policyId, action = "include", paths = new[] { @"\\fs01\Finance\*" } };
+        await Expect("POST /api/v1/file-audit-rules", async () => made = await admin.PostAsync("/api/v1/file-audit-rules", ruleBody));
+        var rule = await Created(made);
+        var ruleId = rule.GetProperty("id").GetGuid();
+        await Expect("PUT /api/v1/file-audit-rules/{id}", () => admin.PutAsync($"/api/v1/file-audit-rules/{ruleId}",
+            new { name = $"Rule {tag} 2", policyId, action = "include", paths = new[] { @"\\fs01\Payroll\*" }, version = rule.GetProperty("version").GetInt32() }));
+        await Expect("POST /api/v1/file-audit-rules/{id}/disable", () => admin.PostAsync($"/api/v1/file-audit-rules/{ruleId}/disable"));
+        await Expect("POST /api/v1/file-audit-rules/{id}/enable", () => admin.PostAsync($"/api/v1/file-audit-rules/{ruleId}/enable"));
+        await Expect("DELETE /api/v1/file-audit-rules/{id}", () => admin.DeleteAsync($"/api/v1/file-audit-rules/{ruleId}"));
+        await Expect("DELETE /api/v1/file-audit-policies/{id}", () => admin.DeleteAsync($"/api/v1/file-audit-policies/{policyId}"));
+        await Expect("DELETE /api/v1/file-audit-user-groups/{id}", () => admin.DeleteAsync($"/api/v1/file-audit-user-groups/{userGroup.GetProperty("id").GetGuid()}"));
+
         // Notifications.
         await Expect("PUT /api/v1/notification-channels/email", () => admin.PutAsync("/api/v1/notification-channels/email", new
         {
