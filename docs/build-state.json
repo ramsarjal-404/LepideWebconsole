@@ -188,7 +188,8 @@
       "note": "Started before M3 on the user's instruction (2026-12-14: \"you have file server configuration data and screens. can you develop this module first\"; go-aheads \"Yes, start phase 1\", \"go ahead with phase 2\"). M2 stays open pending the lab; M3 is not started.",
       "slicesFinished": [
         "Phase 1 file server data source (server): migration 0011 (file_servers; file_audit_policies, rules, rule user groups, user groups and members, with the built-in \"Audit all\" policy and its \"Temporary and system files\" rule); POST /data-sources and /test-connection for windows_file_server in local mode (stored at once, waiting for the collector) and remote mode (connection test through the existing collector, secret promoted on pass); fileServer object of the source view; Install agent token marks the server enrolling, enrolment assigns it installed, cancelling the token puts it back; PATCH policyId; GET /data-sources/{id}/shares; bulk uninstall_agent; removal revokes the collector installed for the server; collector configuration carries host, mode and account. FileServersTests (19, TC-SETTINGS-ADD-DATA-SOURCE-FILE-SERVER-02, 06, 12, 13)",
-        "Phase 2 file auditing configuration (server): permissions core.file_auditing.view (Platform admin, Product admin, Auditor) and .manage (Platform admin); /file-audit-policies, /file-audit-rules (with enable and disable) and /file-audit-user-groups with the screens' validation, built-in protection (409 conflict.built_in), conflict.policy_in_use, conflict.group_in_use, globally unique rule names (migration 0012), the 5,000-user cap and server-built rule summaries; CollectorConfigService compiles each file server's enabled rules into options.filters with user-group SIDs expanded through nested membership, and every rule, policy, group or server-policy change moves the configuration entity tag of the collectors concerned. FileAuditingTests (14, TC-SETTINGS-ADD-DATA-SOURCE-FILE-SERVER-RULES-03, 05, 06, 07, 08, 11, 13 and -USERS-06, 07, 08, 13); TC-CORE-24 recipes for the 12 new changing endpoints"
+        "Phase 2 file auditing configuration (server): permissions core.file_auditing.view (Platform admin, Product admin, Auditor) and .manage (Platform admin); /file-audit-policies, /file-audit-rules (with enable and disable) and /file-audit-user-groups with the screens' validation, built-in protection (409 conflict.built_in), conflict.policy_in_use, conflict.group_in_use, globally unique rule names (migration 0012), the 5,000-user cap and server-built rule summaries; CollectorConfigService compiles each file server's enabled rules into options.filters with user-group SIDs expanded through nested membership, and every rule, policy, group or server-policy change moves the configuration entity tag of the collectors concerned. FileAuditingTests (14, TC-SETTINGS-ADD-DATA-SOURCE-FILE-SERVER-RULES-03, 05, 06, 07, 08, 11, 13 and -USERS-06, 07, 08, 13); TC-CORE-24 recipes for the 12 new changing endpoints",
+        "Phase 3 collector file server connector (core-collection.md §9.9): FileRights and PermissionRoots (§9.9.3 steps 4-6: generic-right mapping, the rights vocabulary, entry keys, Windows inheritance propagation and the permission-root test), ShareTable (§9.9.2 share filter, longest-prefix UNC mapping, share resources, administrative paths), StructureScanner (breadth-first walk, folder resources, one permissions record per folder, reparse points not followed, unreadable folders listed), LocalAccounts (§9.9.4), FileAuditFilter (§9.10 compiled include/exclude rules, wildcard paths, file types, operations, processes, users), FileActivityMapper (§9.9.5 rules 1-5: grouping by logon, handle, object and access class, delete through 4660, rename and move through 4658, create through the parent's add record, temporary-file saves, 4670 permission and owner changes with re-reads, 5140 source IP, fixed drops and policy drops counted, failed requests as failure events, dedupe keys) and FileServerConnectionTest with NativeAuditing (§9.9.6 seven checks with the specification's messages, §9.9.7). Collector commands: connection_test dispatches windows_file_server (local mode reads no credential; remote mode reads it once), list_shares. WindowsFileServerEnvironment (DNS, TCP, WNetAddConnection2, NetServerGetInfo, NetGetJoinInformation, remote registry, service list, event-log service, NetShareEnum, AuditQuerySystemPolicy, SACL read with SeSecurityPrivilege) is lab-verified only. SecurityRecordReader keeps System/Keywords as %Keywords. Unit tests: 71 connector tests (AclTests, ShareAndScanTests, FileAuditFilterTests, FileActivityMapperTests, FileServerConnectionTestTests) and 6 command tests, red first (compile failure on the missing types), then green."
       ],
       "decisionsSoFar": [
         "D-M4-01 M4 (file server connector and screens) is built before M3 on the user's instruction, against the build-order rule that nothing in a later milestone starts while an earlier exit test fails. M2 cannot close until the lab exists and M3 has not started. GT-02 needs activity that can be filtered, which M3 reporting provides; M4 provides a minimal filtered activity list until then. Reversal cost low: no M4 code depends on M3.",
@@ -196,29 +197,36 @@
         "D-M4-03 Uninstall agent and removal revoke a collector only when it was installed for that file server (file_servers.installed_collector_id, set at enrolment from the token) and serves no other source and is not the central collector; otherwise the source is only unassigned (screen 2.3, TC-...-FILE-SERVER-06)",
         "D-M4-04 an existing collector whose machine name is the first label of the host reads the server locally: no account is asked for and the test runs without a credential (screen 2.4 asks for the account only when the collector is not on the file server)",
         "D-M4-05 bulk uninstall_agent reports a row it does not apply to as status skipped with the reason (\"No agent is installed\"), not failed (screen 2.3: skipped rows are left out of the counts)",
-        "D-M4-06 The 5,000 cap counts distinct user, service-account and guest identities the rule's groups cover, directly or through nested membership; group SIDs themselves are not counted. A rule for all users carries no users list in the compiled filters."
+        "D-M4-06 The 5,000 cap counts distinct user, service-account and guest identities the rule's groups cover, directly or through nested membership; group SIDs themselves are not counted. A rule for all users carries no users list in the compiled filters.",
+        "D-M4-07 A file activity event with no 5140 for its logon in the 10 hours before carries fromIp null and is not marked incomplete: local access on the server has no share logon.",
+        "D-M4-08 Write records on a folder give no event of their own; they are the evidence rule 4 uses for a create beneath it, and a new folder is reported once as a create.",
+        "D-M4-09 Lepide.Collector.FileServer references Lepide.Collector.ActiveDirectory for SecurityRecord and its reader, so both connectors parse the Security log the same way.",
+        "D-M4-10 The list_shares command carries host beside dataSourceId; the collector lists with its own service identity, so it serves local-mode servers until the file-server runner holds the source's credential."
       ],
       "openItems": [
         "bulk update_agent still answers 422 \"not available yet\": it needs collector self-update from a signed package (core-collection.md 9.6), not built",
         "PUT /data-sources/{id}/connection for a file server (change to an existing collector, account or password) is not built; Modify file server needs it",
         "the connection test that runs when a local-mode collector enrols (9.9.6 last line) is not built; the collector side of connection_test for windows_file_server comes with the connector (phase 3)",
         "GET /data-sources/summary keeps windows_file_server available=false until the connector exists (phase 3)",
-        "General tab collector settings (core.collectors.settings: bufferLimitGb, autoUpdate; TC-GENERAL-06, 07) are not built; the configuration still sends the 10 GB default and autoUpdate false"
+        "General tab collector settings (core.collectors.settings: bufferLimitGb, autoUpdate; TC-GENERAL-06, 07) are not built; the configuration still sends the 10 GB default and autoUpdate false",
+        "File-server source runner (phase 3b): ReaderHost parses Active Directory sources only; the activity reader (minute building over the Security log with the read-ahead), the structure and permission scan, the 4670 re-read, local accounts and the share permissions records (source share) are built and tested as functions but not yet run by the collector service.",
+        "Lab fixtures for the file server (A-14, TC-COLL-12): WindowsFileServerEnvironment, NetShareEnum, AclReader and the Security log reads are verified only in the lab (Hyper-V lab, M2 lab item)."
       ]
     }
   },
   "lastGate": {
     "at": "2026-12-14",
-    "commit": "notifications slice",
+    "commit": "M4 phase 3 collector file server connector",
     "stages": {
+      "restore": "passed",
       "lint": "passed",
       "build": "passed",
-      "unit": "255 + web 64 passed",
+      "unit": "332 passed",
       "architecture": "30 passed",
-      "integration": "192 passed",
+      "integration": "225 passed",
       "contract": "1 passed",
       "e2e": "32 passed",
-      "deploy": "passed (rerun after an MSBuild child-node crash)"
+      "deploy": "passed"
     }
   },
   "openDefects": [

@@ -1,10 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk.Worker">
   <PropertyGroup>
     <RootNamespace>Lepide.Collector</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../shared/Lepide.Classification/Lepide.Classification.csproj" />
     <ProjectReference Include="../Lepide.Collector.ActiveDirectory/Lepide.Collector.ActiveDirectory.csproj" />
+    <ProjectReference Include="../Lepide.Collector.FileServer/Lepide.Collector.FileServer.csproj" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" />
     <PackageReference Include="Microsoft.Data.Sqlite" />

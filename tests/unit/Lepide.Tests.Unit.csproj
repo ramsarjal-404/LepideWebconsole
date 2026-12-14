@@ -14,6 +14,7 @@
     <ProjectReference Include="../../src/server/Lepide.Core/Lepide.Core.csproj" />
     <ProjectReference Include="../../src/collector/Lepide.Collector/Lepide.Collector.csproj" />
     <ProjectReference Include="../../src/collector/Lepide.Collector.ActiveDirectory/Lepide.Collector.ActiveDirectory.csproj" />
+    <ProjectReference Include="../../src/collector/Lepide.Collector.FileServer/Lepide.Collector.FileServer.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

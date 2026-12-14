@@ -20,6 +20,12 @@ public static class SecurityRecordReader
             }
         }
 
+        // The audit-success and audit-failure keywords, which a file-access record needs to tell a failed request (§9.9.5).
+        if (system.Element(ns + "Keywords")?.Value is { Length: > 0 } keywords)
+        {
+            fields["%Keywords"] = keywords;
+        }
+
         return new SecurityRecord(
             long.Parse(system.Element(ns + "EventRecordID")!.Value, CultureInfo.InvariantCulture),
             int.Parse(system.Element(ns + "EventID")!.Value, CultureInfo.InvariantCulture),

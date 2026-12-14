@@ -3,5 +3,6 @@
     <RootNamespace>Lepide.Collector.FileServer</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../Lepide.Collector.ActiveDirectory/Lepide.Collector.ActiveDirectory.csproj" />
   </ItemGroup>
 </Project>

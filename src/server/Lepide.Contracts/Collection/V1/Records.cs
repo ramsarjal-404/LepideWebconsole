@@ -71,6 +71,35 @@ public sealed record MemberRef(string? SourceKey, string? Sid);
 /// <summary>A record of the <c>memberships</c> stream. <c>replace</c> carries the whole member list of one group.</summary>
 public sealed record MembershipRecordV1(string? Op, string? GroupKey, MemberRef? Member, MemberRef[]? Members, bool? Primary, DateTimeOffset? ObservedAt);
 
+/// <summary>The trustee of a permission entry: a SID, a key in the source, or a sharing link.</summary>
+public sealed record TrusteeRefV1(string? Sid, string? SourceKey, string? LinkId);
+
+/// <summary>One entry of a <c>permissions</c> record (§9.9.3 step 4).</summary>
+public sealed record PermissionEntryV1(
+    int? Ordinal,
+    string? EntryKey,
+    TrusteeRefV1? Trustee,
+    string[]? Rights,
+    long? RawMask,
+    int? InheritanceFlags,
+    int? PropagationFlags,
+    bool? Allow,
+    bool? Inherited,
+    string[]? AppliesTo,
+    string? Scope,
+    DateTimeOffset? ExpiresAt);
+
+/// <summary>A record of the <c>permissions</c> stream: it replaces every entry of that <c>source</c> on the resource.</summary>
+public sealed record PermissionRecordV1(
+    string? Op,
+    string? ResourceKey,
+    string? Source,
+    bool? Protected,
+    string? OwnerSid,
+    bool? PermissionRoot,
+    PermissionEntryV1[]? Entries,
+    DateTimeOffset? ObservedAt);
+
 /// <summary>A record of the <c>resources</c> stream.</summary>
 public sealed record ResourceRecordV1(
     string? Op,

@@ -39,9 +39,9 @@ public sealed class CommandHandlerTests
     {
         var handler = new ConnectionTestHandler(new AllGoodDirectory(), new FakeCredentials("x"), "COLLECTOR01");
 
-        var failure = await Assert.ThrowsAsync<CommandFailedException>(() => handler.RunAsync(Command(new JsonObject { ["sourceKind"] = "windows_file_server" }), CancellationToken.None));
+        var failure = await Assert.ThrowsAsync<CommandFailedException>(() => handler.RunAsync(Command(new JsonObject { ["sourceKind"] = "sharepoint_online" }), CancellationToken.None));
 
-        Assert.Contains("windows_file_server", failure.Message);
+        Assert.Contains("sharepoint_online", failure.Message);
     }
 
     [Fact]
@@ -203,7 +203,7 @@ public sealed class CommandHandlerTests
         }
     }
 
-    private sealed class FakeCredentials(string? secret) : ICredentialReader
+    internal sealed class FakeCredentials(string? secret) : ICredentialReader
     {
         public List<(Guid CommandId, Guid Reference)> Reads { get; } = [];
 
@@ -231,7 +231,7 @@ public sealed class CommandHandlerTests
         public Task<IReadOnlyList<string>> UpnSuffixesAsync(string domain, CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>([]);
     }
 
-    private sealed class AllGoodDirectory : IDirectoryEnvironment
+    internal sealed class AllGoodDirectory : IDirectoryEnvironment
     {
         public Task<IReadOnlyList<string>> FindControllersAsync(string domainName, CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>(["dc01.corp.example.com"]);
 

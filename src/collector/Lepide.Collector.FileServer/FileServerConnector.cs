@@ -1,7 +1,8 @@
 namespace Lepide.Collector.FileServer;
 
-/// <summary>Placeholder for the FileServer connector; built in its milestone.</summary>
+/// <summary>The Windows file server connector (core-collection.md §9.9).</summary>
 public static class FileServerConnector
 {
-    public const string SourceType = "file_server";
+    /// <summary>The data source kind this connector serves.</summary>
+    public const string SourceType = "windows_file_server";
 }

@@ -63,7 +63,8 @@ public sealed partial class CollectorWorker(ILogger<CollectorWorker> logger, Col
         var runner = new SourceRunner(events, state, TimeProvider.System, (message, e) => LogCallFailed(logger, message, e), scans);
         var host = new ReaderHost(runner.RunAsync, envelope => CredentialDecryptor.Decrypt(envelope, privateKey));
         var session = new CollectorSession(settings, http, server, identity => new CommandDispatcher(identity, new InMemoryCompletedCommands(),
-            [new ConnectionTestHandler(directoryEnvironment, server, machine), new DetectDomainHandler(new WindowsMachineDomain()),
+            [new ConnectionTestHandler(directoryEnvironment, server, machine, () => new WindowsFileServerEnvironment()), new DetectDomainHandler(new WindowsMachineDomain()),
+                new ListSharesHandler(new WindowsFileServerEnvironment()),
                 new CheckNativeAuditingHandler(directoryEnvironment, server), new ScanNowHandler(scans),
                 new RescanControllersHandler(directoryEnvironment, server, (controller, credential) => new ActiveDirectoryDiscoverySource(controller, credential))], new EmptyActionAllowList(), TimeProvider.System), Version, lanes, host.Apply);
         try

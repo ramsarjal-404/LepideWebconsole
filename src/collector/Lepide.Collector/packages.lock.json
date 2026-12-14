@@ -369,6 +369,12 @@
           "System.DirectoryServices.Protocols": "[10.0.15, )"
         }
       },
+      "lepide.collector.fileserver": {
+        "type": "Project",
+        "dependencies": {
+          "Lepide.Collector.ActiveDirectory": "[1.0.0, )"
+        }
+      },
       "System.Diagnostics.EventLog": {
         "type": "CentralTransitive",
         "requested": "[10.0.15, )",
