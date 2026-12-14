@@ -32,6 +32,12 @@ public sealed class CoreModule : IModule
         services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Collection.Ingestion.NormaliseStateJob>();
         services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Collection.Ingestion.IngestionSweepJob>();
         services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Collection.SourceHealthJob>();
+        services.AddScoped<Notifications.NotificationService>();
+        services.AddScoped<Lepide.Contracts.Platform.IEventHandler>(sp => sp.GetRequiredService<Notifications.NotificationService>());
+        services.AddSingleton<Notifications.IEmailTransport, Notifications.MailKitEmailTransport>();
+        services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Notifications.NotificationDeliverJob>();
+        services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Notifications.NotificationDigestJob>();
+        services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Notifications.NotificationRepeatJob>();
         services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Jobs.AuditLogVerifyJob>();
         services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Jobs.AuditLogAnchorJob>();
         services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Jobs.AuditLogPruneJob>();
@@ -71,6 +77,7 @@ public sealed class CoreModule : IModule
         Lepide.Core.Settings.InstallationSettingsEndpoints.Map(api);
         Collection.CollectorsEndpoints.Map(api);
         Collection.DataSources.DataSourcesEndpoints.Map(api);
+        Notifications.NotificationsEndpoints.Map(api);
     }
 
     public void MapCollectorEndpoints(IEndpointRouteBuilder collector) => Collection.CollectorProtocolEndpoints.Map(collector);

@@ -256,6 +256,16 @@ public sealed class AuditLogTests(ServerFixture server) : IClassFixture<ServerFi
         await Expect("PUT /api/v1/data-sources/{id}/connection", () => admin.PutAsync($"/api/v1/data-sources/{sourceId}/connection", new { account = "svc2@corp.example.com", version = connectionVersion }));
         await Expect("DELETE /api/v1/data-sources/{id}", () => admin.DeleteAsync($"/api/v1/data-sources/{sourceId}"));
 
+        // Notifications.
+        await Expect("PUT /api/v1/notification-channels/email", () => admin.PutAsync("/api/v1/notification-channels/email", new
+        {
+            host = "smtp.corp.example.com", port = 587, security = "starttls", authenticate = true, userName = "lepide@corp.example.com", password = "Mail-Secret-2026",
+            fromAddress = "lepide@corp.example.com",
+        }));
+        await Expect("PUT /api/v1/notification-groups/{key}/email-rules", () => admin.PutAsync("/api/v1/notification-groups/active_directory/email-rules",
+            new { enabled = true, eventTypeKeys = new[] { "core.source.collection_stopped" }, frequency = "immediate", recipients = new[] { "ops@corp.example.com" } }));
+        await Expect("POST /api/v1/notification-channels/email/test", () => admin.PostAsync("/api/v1/notification-channels/email/test", new { recipient = "ops@corp.example.com" }));
+
         var missing = MutatingRoutes().Where(r => !Exempt.Contains(r) && !covered.ContainsKey(r)).ToList();
         Assert.True(missing.Count == 0, "No recipe in TC-CORE-24 for: " + string.Join(", ", missing));
         var silent = covered.Where(c => c.Value != "audited").Select(c => c.Key).ToList();

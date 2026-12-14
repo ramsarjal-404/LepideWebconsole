@@ -32,6 +32,9 @@ public static class CoreJobTypes
         new("core.licence.meter", "core.licence.meter", "30 1 * * *"),
         new("core.ingestion.sweep", "core.ingestion.sweep", "* * * * *", "Etc/UTC"),
         new("core.source.evaluate_health", "core.source.evaluate_health", "* * * * *", "Etc/UTC"),
+        new("core.notification.deliver", "core.notification.deliver", "* * * * *", "Etc/UTC"),
+        new("core.notification.digest", "core.notification.digest", "0 * * * *", "Etc/UTC"),
+        new("core.notification.repeat", "core.notification.repeat", "0 * * * *", "Etc/UTC"),
     ];
 }
 

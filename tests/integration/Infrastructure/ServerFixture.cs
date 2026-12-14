@@ -75,6 +75,8 @@ public class ServerFixture : IAsyncLifetime
                 services.AddScoped<Lepide.Contracts.Platform.IJobHandler, TestJobs.Counted>();
                 services.AddScoped<Lepide.Contracts.Platform.IJobHandler, TestJobs.CancellableJob>();
                 services.AddScoped<Lepide.Contracts.Platform.IEventHandler, TestJobs.AlwaysFails>();
+                services.AddSingleton<Lepide.Tests.Integration.Collection.FakeEmailTransport>();
+                services.AddSingleton<Lepide.Core.Notifications.IEmailTransport>(sp => sp.GetRequiredService<Lepide.Tests.Integration.Collection.FakeEmailTransport>());
                 services.AddScoped<Lepide.Contracts.Platform.IEventHandler, TestJobs.Records>();
                 ConfigureServices(services);
             });

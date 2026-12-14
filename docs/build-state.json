@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-03",
+  "updatedAt": "2026-12-14",
   "currentMilestone": "M2",
   "milestones": {
     "M0": {
@@ -135,7 +135,8 @@
         "Remaining data-source endpoints: GET health (status, lag, counts24h, open and recent events, last scan per kind); POST bulk (start, stop, remove, with per-source results and one audit entry; uninstall_agent and update_agent answer 422 until built); POST detect-domain, native-auditing/check, domain-controllers/rescan and scan (jobs that send detect_domain, check_native_auditing, discover_controllers, scan_now; scan creates queued scan_runs and refuses a kind already running); PUT connection (tested first, saved only on pass, new secret pending until then, old secret deleted, version checked). 12 integration tests.",
         "Gate fixes found on the way: temporary SQLite files in collector unit tests are removed with a retry (Windows file lock); TC-COLL-06b now revokes and restores every role that may insert instead of the first one listed; the audit policy test now covers the six new endpoints and none of them is exempt.",
         "Collector command handlers: detect_domain (the computer's DNS domain, null when not joined), check_native_auditing (enabled on a change record from the last 24 hours on any controller, otherwise unknown), scan_now (queues full directory scans under the server's run IDs; identities and structure supported, permissions refused), discover_controllers with the saved credential (RescanControllersHandler); the source runner starts queued scans. Defect found and fixed test-first: the directory reader sent scan markers with scanKind baseline, full or reconcile, which the server ignores; markers now carry identities, structure or permissions. 9 unit tests.",
-        "Source health on the server: migration 0009 (collector_state, collector_state_detail, unreachable_beats on core.data_sources); the heartbeat stores each source's state and counts consecutive unreachable beats; core.source.evaluate_health (every 60 s) marks a collector offline after 180 s without a heartbeat (publishes core.collector.status_changed.v1), raises and clears collection_stopped (collector offline, 5 unreachable beats, buffer full), credential_failed (credential_rejected, access_denied; cleared when collecting), buffer_high (80% raise, 70% clear) and collector_tamper_suspected, and sets the status by the §9.12 order with status_detail from the most severe then most recent open event, publishing core.data_source.health_changed.v1; stopping a source clears every open event with stopped_by_user (SourceHealth.ClearAllAsync). Seven integration tests (TC-COLL-19)."
+        "Source health on the server: migration 0009 (collector_state, collector_state_detail, unreachable_beats on core.data_sources); the heartbeat stores each source's state and counts consecutive unreachable beats; core.source.evaluate_health (every 60 s) marks a collector offline after 180 s without a heartbeat (publishes core.collector.status_changed.v1), raises and clears collection_stopped (collector offline, 5 unreachable beats, buffer full), credential_failed (credential_rejected, access_denied; cleared when collecting), buffer_high (80% raise, 70% clear) and collector_tamper_suspected, and sets the status by the §9.12 order with status_detail from the most severe then most recent open event, publishing core.data_source.health_changed.v1; stopping a source clears every open event with stopped_by_user (SourceHealth.ClearAllAsync). Seven integration tests (TC-COLL-19).",
+        "Notifications by email (§9.13): migration 0010 (notifications_channels with the one email channel seeded disabled, notification_rules, notification_outbox, notifications_sent); the catalog of the ten §8.4 types; NotificationService (an event handler) turns source health events, scan markers and collector status changes into messages per enabled rule, suppresses an identical message queued in the last 10 minutes, and queues hourly and daily ones under the digest key group:frequency; jobs core.notification.deliver (every minute; 5 attempts at 1, 5, 15, 60, 240 minutes, a 5xx is final, no enabled channel records failed with \"Email delivery is not set up.\"), core.notification.digest (hourly) and core.notification.repeat (hourly; \"Still:\" after core.notifications.repeat_hours); MailKit transport behind IEmailTransport (lab-verified; tests use a fake); endpoints for event types, group tiles, group email rules, the email settings (password in the vault, never returned), the email test, rules and the sent log; audit entries and recipes for the three changing endpoints; MailKit 4.18.2 and System.Security.Cryptography.Pkcs 10.0.15 added (the 4.15.0 build has advisories treated as errors). Nine integration tests (TC-COLL-20)."
       ],
       "note": "Built and tested against fixtures; cannot close until the M2 lab (Windows Server VMs) exists",
       "decisionsSoFar": [
@@ -163,14 +164,16 @@
         "D-M2-22: the collector's private key is kept in collector.json protected with DPAPI (machine scope) instead of the machine certificate store of section 9.2 step 3; to move to a non-exportable store key before M2 closes if the lab or A-04 requires it",
         "D-M2-23: readers sit behind ISecurityLogSource and IDirSyncSource; the real EventLogSession and DirSync LDAP control implementations, and their wiring into the service, wait for the lab (as D-M2-21). The service today uploads what is in the buffer; nothing fills it until those sources exist",
         "D-M2-24: the source credential reaches the collector in GET /config and is held in memory only, never written to disk (replaces the start_source proposal)",
-        "D-M2-25: collector liveness and source health are one job, core.source.evaluate_health, every 60 seconds (not a separate 30-second liveness job: the scheduler's finest step is one minute), so an offline collector shows within about four minutes of its last heartbeat"
+        "D-M2-25: collector liveness and source health are one job, core.source.evaluate_health, every 60 seconds (not a separate 30-second liveness job: the scheduler's finest step is one minute), so an offline collector shows within about four minutes of its last heartbeat",
+        "D-M2-26: a digest groups by component and frequency (group:frequency), not by rule, so one email lists every selected type of a tile; a suppressed message is one notifications_sent row listing the recipients, a sent or failed message has one row per recipient"
       ],
       "openItems": [
         "reconcile scan after a rejected state batch or a sequence gap (needs core.scan.run and collector commands); TC-COLL-06d asserts the rejection and the health event only",
         "ingestion_gap warning for a missing events sequence after 10 minutes; resource path recompute for moved directory units (TC-COLL-08); core.ingestion.reprocess and the /ingestion endpoints (TC-COLL-06e)",
         "still to build: shares endpoint (file servers, M4); bulk uninstall_agent and update_agent; ICollectorCommands for modules (module kinds); command results kept 30 days then pruned; collector handlers for detect_domain, check_native_auditing, scan_now (the server sends them; the collector does not answer yet) and the credentialRef in the discover_controllers payload is now sent",
         "Active Directory connector still to do: lab run of the readers and SourceRunner (not unit tested); the 10-hour 4624 look-back query for fromIp/fromHost (the mapper takes the lookup but the reader does not supply it yet); restart keeps no in-memory previous minute, so a group that began in the last minute before a restart can be reported twice; buffer_high and buffer_lost health records and the buffer cap; certificate renewal; Security log size check (security_log_too_small) and the hourly native auditing evaluation from the reader; manages edges (manager, managedBy) have no stream in schema version 1; the lab replay of recorded pages and logs",
-        "the collector does not yet send per-source state (collecting, unreachable, credential_rejected, access_denied, paused_buffer_full) in its heartbeat, so the server rules for them are tested with a fake collector only; the collector's heartbeat must carry it; also not yet raised: native_auditing_not_enabled/unconfirmed, security_log_too_small, domain_controller_unreachable, collector_update_required, collector_certificate_expiring, scan-run health notices; notifications (§9.13) are not built"
+        "the collector does not yet send per-source state (collecting, unreachable, credential_rejected, access_denied, paused_buffer_full) in its heartbeat, so the server rules for them are tested with a fake collector only; the collector's heartbeat must carry it; also not yet raised: native_auditing_not_enabled/unconfirmed, security_log_too_small, domain_controller_unreachable, collector_update_required, collector_certificate_expiring, scan-run health notices; notifications (§9.13) are not built",
+        "notifications still to build: INotificationSender/INotifications/INotificationLog for modules (TC-COLL-21), webhook and syslog destinations with the outbound destination guard (M7, TC-COLL-22), the notification event type registry for other modules, the notification_event_types mirror table, notifications_sent retention, the email test uses the saved settings only through the fake in tests; real SMTP is lab-verified"
       ],
       "defectsFound": [
         "M2-D1 (sev 2): an enrolment token whose random part contained '_' (about half of all tokens) was refused, because enrol split the token on every '_'. Failing unit test EnrolmentTokenTests first; fixed by splitting on the first two separators and checking the base64url alphabet",
@@ -181,20 +184,18 @@
     }
   },
   "lastGate": {
-    "command": "build.ps1 lint, build, unit, architecture after the collector command handlers; no server file changed since the full run at 0397682",
-    "date": "2026-12-07",
-    "result": "passed",
-    "counts": {
-      "unitServer": 255,
-      "unitWeb": 64,
-      "architecture": 30,
-      "integration": 176,
-      "contract": 1,
-      "e2e": 32
-    },
-    "skipped": [
-      "integration, contract, e2e: not rerun; counts are from 0397682"
-    ]
+    "at": "2026-12-14",
+    "commit": "notifications slice",
+    "stages": {
+      "lint": "passed",
+      "build": "passed",
+      "unit": "255 + web 64 passed",
+      "architecture": "30 passed",
+      "integration": "192 passed",
+      "contract": "1 passed",
+      "e2e": "32 passed",
+      "deploy": "passed (rerun after an MSBuild child-node crash)"
+    }
   },
   "openDefects": [
     {
