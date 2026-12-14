@@ -71,11 +71,12 @@ public sealed class SourceHealthJob(TenantSession session, SourceHealth health, 
         await using var command = await session.CommandAsync(
             """
             select s.id, s.name, s.status, s.status_detail, c.id, c.name, c.status, c.last_heartbeat_at, c.buffer_bytes, c.buffer_limit_bytes, c.tamper_suspected,
-                   s.collector_state, s.collector_state_detail, s.unreachable_beats, coalesce(d.account_upn, ''),
+                   s.collector_state, s.collector_state_detail, s.unreachable_beats, coalesce(d.account_upn, f.account_upn, ''),
                    exists (select 1 from core.scan_runs r where r.data_source_id = s.id and r.trigger = 'baseline' and r.status in ('queued', 'running'))
             from core.data_sources s
             join core.collectors c on c.id = s.collector_id
             left join core.directory_domains d on d.data_source_id = s.id
+            left join core.file_servers f on f.data_source_id = s.id
             where s.removed_at is null and s.status <> 'stopped' and c.status <> 'revoked'
             order by s.created_at
             """, ct);

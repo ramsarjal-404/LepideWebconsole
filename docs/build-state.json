@@ -181,6 +181,27 @@
         "M2-D3 (sev 3): back-pressure refused at the limit instead of above it (>= instead of >, section 9.7.6). Failing test first (Back_pressure test with the limit set to the current staged count)",
         "M2-D4 (sev 2): every request resolved the collector certificate authority (which loads the master key), so a server without an installation answered 500 on every path; shown by ApiDescriptionTests in the CI gate; the authority is now resolved only for /collector calls"
       ]
+    },
+    "M4": {
+      "status": "in_progress",
+      "startedAt": "2026-12-14",
+      "note": "Started before M3 on the user's instruction (2026-12-14: \"you have file server configuration data and screens. can you develop this module first\"; go-ahead \"Yes, start phase 1\"). M2 stays open pending the lab; M3 is not started.",
+      "slicesFinished": [
+        "Phase 1 file server data source (server): migration 0011 (file_servers; file_audit_policies, rules, rule user groups, user groups and members, with the built-in \"Audit all\" policy and its \"Temporary and system files\" rule); POST /data-sources and /test-connection for windows_file_server in local mode (stored at once, waiting for the collector) and remote mode (connection test through the existing collector, secret promoted on pass); fileServer object of the source view; Install agent token marks the server enrolling, enrolment assigns it installed, cancelling the token puts it back; PATCH policyId; GET /data-sources/{id}/shares; bulk uninstall_agent; removal revokes the collector installed for the server; collector configuration carries host, mode and account. FileServersTests (19, TC-SETTINGS-ADD-DATA-SOURCE-FILE-SERVER-02, 06, 12, 13)"
+      ],
+      "decisionsSoFar": [
+        "D-M4-01 M4 (file server connector and screens) is built before M3 on the user's instruction, against the build-order rule that nothing in a later milestone starts while an earlier exit test fails. M2 cannot close until the lab exists and M3 has not started. GT-02 needs activity that can be filtered, which M3 reporting provides; M4 provides a minimal filtered activity list until then. Reversal cost low: no M4 code depends on M3.",
+        "D-M4-02 file_servers.auditing_status is not stored: fileServer.auditingStatus is data_sources.status with healthy shown as running, so the two cannot disagree (data model lists it as a column written in the same transaction). agentStatus offline is likewise read from the collector status, not stored",
+        "D-M4-03 Uninstall agent and removal revoke a collector only when it was installed for that file server (file_servers.installed_collector_id, set at enrolment from the token) and serves no other source and is not the central collector; otherwise the source is only unassigned (screen 2.3, TC-...-FILE-SERVER-06)",
+        "D-M4-04 an existing collector whose machine name is the first label of the host reads the server locally: no account is asked for and the test runs without a credential (screen 2.4 asks for the account only when the collector is not on the file server)",
+        "D-M4-05 bulk uninstall_agent reports a row it does not apply to as status skipped with the reason (\"No agent is installed\"), not failed (screen 2.3: skipped rows are left out of the counts)"
+      ],
+      "openItems": [
+        "bulk update_agent still answers 422 \"not available yet\": it needs collector self-update from a signed package (core-collection.md 9.6), not built",
+        "PUT /data-sources/{id}/connection for a file server (change to an existing collector, account or password) is not built; Modify file server needs it",
+        "the connection test that runs when a local-mode collector enrols (9.9.6 last line) is not built; the collector side of connection_test for windows_file_server comes with the connector (phase 3)",
+        "GET /data-sources/summary keeps windows_file_server available=false until the connector exists (phase 3)"
+      ]
     }
   },
   "lastGate": {

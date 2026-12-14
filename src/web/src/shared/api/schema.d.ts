@@ -2423,6 +2423,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/data-sources/{id}/shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/data-sources/{id}/domain-controllers/{controllerId}": {
         parameters: {
             query?: never;
@@ -2866,6 +2901,11 @@ export interface components {
             code: null | string;
             recoveryCode: null | string;
         };
+        CollectorChoice: {
+            mode: null | string;
+            /** Format: uuid */
+            id: null | string;
+        };
         CollectorItem: {
             /** Format: uuid */
             id: string;
@@ -2928,6 +2968,10 @@ export interface components {
             collectorId: null | string;
             auditOptions: null | components["schemas"]["AuditOptions"];
             startNow: null | boolean;
+            host?: null | string;
+            collector?: null | components["schemas"]["CollectorChoice"];
+            /** Format: uuid */
+            policyId?: null | string;
         };
         CreateEnrolmentTokenRequest: {
             name: null | string;
@@ -3234,6 +3278,8 @@ export interface components {
             auditOptions: null | components["schemas"]["AuditOptions"];
             /** Format: int32 */
             version: null | number;
+            /** Format: uuid */
+            policyId?: null | string;
         };
         UrlCheckRequest: {
             url: null | string;

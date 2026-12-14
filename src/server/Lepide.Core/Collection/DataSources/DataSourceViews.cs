@@ -12,11 +12,27 @@ public static class DataSourceViews
                d.dns_name, d.netbios_name, d.domain_sid, d.forest, d.account_upn, d.native_auditing, d.native_auditing_checked_at,
                (select json_build_object('name', p.name, 'ip', coalesce(p.ip_override, p.ip)) from core.domain_controllers p
                 where p.data_source_id = s.id and p.preferred)::text,
-               (select count(*) from core.domain_controllers k where k.data_source_id = s.id)
+               (select count(*) from core.domain_controllers k where k.data_source_id = s.id),
+               f.host, f.domain_or_workgroup, f.agent_status, f.agent_status_detail, f.native_auditing, f.native_auditing_detail::text, f.native_auditing_checked_at,
+               p.id, p.name, f.os_version, c.version, f.account_upn,
+               (select count(*) from core.resources r where r.data_source_id = s.id and r.kind = 'share' and r.deleted_at is null),
+               (select max(t.expires_at) from core.collector_enrolment_tokens t where t.data_source_id = s.id and t.used_at is null and t.expires_at > now()),
+               f.mode
         from core.data_sources s
         left join core.collectors c on c.id = s.collector_id
         left join core.directory_domains d on d.data_source_id = s.id
+        left join core.file_servers f on f.data_source_id = s.id
+        left join core.file_audit_policies p on p.id = f.policy_id
         """;
+
+    /// <summary>
+    /// <c>fileServer.agentStatus</c> (screen §2.2): the stored value, except that an installed agent whose collector has missed its
+    /// heartbeats is <c>offline</c>.
+    /// </summary>
+    public static string AgentStatus(string stored, string? collectorStatus) => stored == "installed" && collectorStatus == "offline" ? "offline" : stored;
+
+    /// <summary><c>fileServer.auditingStatus</c> is the source's status with <c>healthy</c> shown as <c>running</c> (D-M4-02).</summary>
+    public static string AuditingStatus(string status) => status == "healthy" ? "running" : status;
 
     public static async Task<JsonObject?> GetAsync(TenantSession session, Guid id, CancellationToken ct) =>
         (await ListAsync(session, " where s.id = $1", [id], ct)).SingleOrDefault();
@@ -60,7 +76,24 @@ public static class DataSourceViews
                     ["preferredController"] = Text(21) is { } preferred ? JsonNode.Parse(preferred) : null,
                     ["controllerCount"] = reader.GetInt64(22),
                 },
-                ["fileServer"] = null,
+                ["fileServer"] = kind != "windows_file_server" || reader.IsDBNull(23) ? null : new JsonObject
+                {
+                    ["host"] = reader.GetString(23),
+                    ["mode"] = reader.GetString(37),
+                    ["domainOrWorkgroup"] = Text(24),
+                    ["agentStatus"] = AgentStatus(reader.GetString(25), Text(13)),
+                    ["agentStatusDetail"] = Text(26),
+                    ["auditingStatus"] = AuditingStatus(reader.GetString(3)),
+                    ["nativeAuditing"] = reader.GetString(27),
+                    ["nativeAuditingDetail"] = Text(28) is { } detail ? JsonNode.Parse(detail) : null,
+                    ["nativeAuditingCheckedAt"] = Time(29),
+                    ["policy"] = new JsonObject { ["id"] = reader.GetGuid(30).ToString(), ["name"] = reader.GetString(31) },
+                    ["osVersion"] = Text(32),
+                    ["agentVersion"] = Text(33),
+                    ["account"] = Text(34),
+                    ["shareCount"] = reader.GetInt64(35),
+                    ["enrolmentTokenExpiresAt"] = Time(36),
+                },
                 ["cloud"] = null,
             });
         }

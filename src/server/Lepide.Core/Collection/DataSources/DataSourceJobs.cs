@@ -36,11 +36,11 @@ public static class DataSourceJobs
 
     /// <summary>Runs <c>connection_test</c> and returns its result, or throws the problem for an offline, silent or refusing collector.</summary>
     public static async Task<JsonObject> RunTestAsync(CollectorCommandQueue queue, TenantSession session, Guid collectorId, Guid? dataSourceId, JsonObject connection,
-        Guid credentialRef, CancellationToken ct)
+        Guid? credentialRef, CancellationToken ct)
     {
         var name = await session.ScalarAsync<string>("select name from core.collectors where id = $1", ct, collectorId) ?? "The collector";
         var payload = (JsonObject)connection.DeepClone();
-        payload["credentialRef"] = credentialRef.ToString();
+        payload["credentialRef"] = credentialRef?.ToString();
         var outcome = await queue.SendAsync(collectorId, dataSourceId, "connection_test", payload, credentialRef, TestTimeout, ct);
         return outcome.Status switch
         {
@@ -98,12 +98,27 @@ public static class DataSourceJobs
         return at > 0 ? typed[..at] + "@" + typed[(at + 1)..].ToLowerInvariant() : typed;
     }
 
-    public static JsonObject Connection(JsonNode payload) => new()
-    {
-        ["sourceKind"] = payload["kind"]!.GetValue<string>(),
-        ["domainName"] = payload["domainName"]!.GetValue<string>(),
-        ["account"] = payload["account"]!.GetValue<string>(),
-    };
+    /// <summary>What the collector's <c>connection_test</c> is told: the domain and account, or a file server's host, mode and account (§9.9.6).</summary>
+    public static JsonObject Connection(JsonNode payload) => payload["kind"]!.GetValue<string>() == "windows_file_server"
+        ? new JsonObject
+        {
+            ["sourceKind"] = "windows_file_server",
+            ["host"] = payload["host"]!.GetValue<string>(),
+            ["mode"] = payload["mode"]!.GetValue<string>(),
+            ["account"] = payload["account"]?.GetValue<string>(),
+        }
+        : new JsonObject
+        {
+            ["sourceKind"] = payload["kind"]!.GetValue<string>(),
+            ["domainName"] = payload["domainName"]!.GetValue<string>(),
+            ["account"] = payload["account"]!.GetValue<string>(),
+        };
+
+    public static Guid? CredentialRef(JsonNode payload) => Guid.TryParse(payload["credentialRef"]?.GetValue<string>(), out var reference) ? reference : null;
+
+    public static AuditActor? Actor(JsonNode payload) => payload["actor"] is JsonObject actor
+        ? new AuditActor((string?)actor["kind"] ?? "user", Guid.TryParse((string?)actor["id"], out var id) ? id : null, (string?)actor["name"] ?? "Unknown")
+        : null;
 }
 
 /// <summary><c>core.data_source.create</c>: tests the connection, then stores the secret, the source and its domain row in one transaction.</summary>
@@ -120,6 +135,11 @@ public sealed class CreateDataSourceJob(TenantSession session, CollectorCommandQ
     public async Task<JsonNode?> RunAsync(IJobContext context, CancellationToken ct)
     {
         var payload = context.Payload!;
+        if (payload["kind"]?.GetValue<string>() == "windows_file_server")
+        {
+            return await CreateFileServerAsync(payload, ct);
+        }
+
         var reference = Guid.Parse(payload["credentialRef"]!.GetValue<string>());
         var collectorId = Guid.Parse(payload["collectorId"]!.GetValue<string>());
         var name = payload["name"]!.GetValue<string>();
@@ -191,6 +211,95 @@ public sealed class CreateDataSourceJob(TenantSession session, CollectorCommandQ
             throw;
         }
     }
+
+    /// <summary>
+    /// A file server (§9.9.1, §9.9.6). Local mode with no collector yet is stored at once, waiting for the collector, and tested when it enrols;
+    /// with a collector the test runs first and only a pass stores the source, its detail row and (remote mode) the promoted secret.
+    /// </summary>
+    private async Task<JsonNode?> CreateFileServerAsync(JsonNode payload, CancellationToken ct)
+    {
+        var reference = DataSourceJobs.CredentialRef(payload);
+        var collectorId = Guid.TryParse(payload["collectorId"]?.GetValue<string>(), out var parsedCollector) ? parsedCollector : (Guid?)null;
+        var name = payload["name"]!.GetValue<string>();
+        var actor = DataSourceJobs.Actor(payload);
+        try
+        {
+            JsonObject? test = null;
+            if (collectorId is { } testedBy)
+            {
+                test = await DataSourceJobs.RunTestAsync(queue, session, testedBy, null, DataSourceJobs.Connection(payload), reference, ct);
+                if (DataSourceJobs.FailedFields(test) is { } errors)
+                {
+                    throw new JobFailedException(DataSourceJobs.Problem(422, "validation.failed", "Validation failed", "The connection test did not pass.", errors, test));
+                }
+            }
+
+            var id = Guid.CreateVersion7();
+            var now = time.GetUtcNow();
+            var start = payload["startNow"]!.GetValue<bool>();
+            var mode = payload["mode"]!.GetValue<string>();
+            var account = payload["account"]?.GetValue<string>() is { } typed && test is not null ? DataSourceJobs.StoredAccount(typed, test) : null;
+            await session.BeginAsync(ct);
+            try
+            {
+                await session.ExecuteAsync(
+                    """
+                    insert into core.data_sources (id, kind, name, collector_id, secret_ref, status, status_detail, created_by, created_at, updated_at)
+                    values ($1, 'windows_file_server', $2, $3, $4, $5, $6, $7, $8, $8)
+                    """, ct, id, name, collectorId, reference?.ToString(), start ? "configuring" : "stopped",
+                    start && collectorId is null ? DataSourcesEndpoints.WaitingForCollector : null, actor?.Kind == "user" ? actor.Id : null, now);
+                await session.ExecuteAsync(
+                    """
+                    insert into core.file_servers (data_source_id, host, mode, domain_or_workgroup, account_upn, agent_status, policy_id, native_auditing,
+                        native_auditing_checked_at, os_version)
+                    values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                    """, ct, id, payload["host"]!.GetValue<string>(), mode, (string?)test?["server"]?["domainOrWorkgroup"], account,
+                    collectorId is null ? "not_installed" : "installed", Guid.Parse(payload["policyId"]!.GetValue<string>()),
+                    (string?)test?["nativeAuditing"] is "enabled" or "not_enabled" ? (string)test!["nativeAuditing"]! : "unknown", test is null ? null : now,
+                    (string?)test?["server"]?["osVersion"]);
+            }
+            catch (Npgsql.PostgresException e) when (e.SqlState == Npgsql.PostgresErrorCodes.UniqueViolation)
+            {
+                await session.RollbackAsync(ct);
+                throw new JobFailedException(DataSourceJobs.Problem(409, "conflict.duplicate", "Conflict", "This file server is already added."));
+            }
+
+            session.Append(new AuditEntry("core.data_source.created", $"{actor?.Name ?? "Someone"} added the file server {name}", TargetKind: "data_source",
+                TargetId: id.ToString(), TargetName: name,
+                Details: new JsonObject { ["kind"] = "windows_file_server", ["mode"] = mode, ["account"] = account, ["collectorId"] = collectorId?.ToString(), ["policyId"] = payload["policyId"]!.DeepClone() },
+                Actor: actor));
+            session.Publish("core.data_source.created.v1", new { dataSourceId = id, kind = "windows_file_server", name }, "data_source", id.ToString());
+            if (reference is { } promoted)
+            {
+                await vault.PromoteAsync(promoted, ct);
+            }
+
+            await session.CommitAsync(ct);
+            return new JsonObject { ["dataSourceId"] = id.ToString(), ["test"] = test };
+        }
+        catch (Exception e)
+        {
+            if (reference is { } pending)
+            {
+                await vault.DeleteAsync(pending, CancellationToken.None);
+            }
+
+            if (session.Transaction is not null)
+            {
+                await session.RollbackAsync(CancellationToken.None);
+            }
+
+            if (e is JobFailedException failed)
+            {
+                session.Append(new AuditEntry("core.data_source.created", $"{actor?.Name ?? "Someone"} could not add the file server {name}", Outcome: "failure",
+                    TargetKind: "data_source", TargetName: name, Details: new JsonObject { ["code"] = failed.Problem["code"]?.DeepClone(), ["errors"] = failed.Problem["errors"]?.DeepClone() },
+                    Actor: actor));
+                await session.CommitAsync(CancellationToken.None);
+            }
+
+            throw;
+        }
+    }
 }
 
 /// <summary><c>core.data_source.test_connection</c>: details not yet saved (a pending secret, deleted when the job ends) or a saved source.</summary>
@@ -212,22 +321,32 @@ public sealed class TestDataSourceConnectionJob(TenantSession session, Collector
             var id = Guid.Parse(sourceNode.GetValue<string>());
             await using var command = await session.CommandAsync(
                 """
-                select s.collector_id, s.secret_ref, s.kind, d.dns_name, d.account_upn from core.data_sources s join core.directory_domains d on d.data_source_id = s.id
-                where s.id = $1 and s.removed_at is null
+                select s.collector_id, s.secret_ref, s.kind, d.dns_name, coalesce(d.account_upn, f.account_upn), f.host, f.mode
+                from core.data_sources s left join core.directory_domains d on d.data_source_id = s.id left join core.file_servers f on f.data_source_id = s.id
+                where s.id = $1 and s.removed_at is null and (d.data_source_id is not null or f.data_source_id is not null)
                 """, ct, id);
             await using var reader = await command.ExecuteReaderAsync(ct);
-            if (!await reader.ReadAsync(ct) || reader.IsDBNull(0) || reader.IsDBNull(1))
+            if (!await reader.ReadAsync(ct))
             {
                 throw new JobFailedException(DataSourceJobs.Problem(404, "not_found.data_source", "Not found", "This data source no longer exists."));
             }
 
-            var (collectorId, secretRef) = (reader.GetGuid(0), Guid.Parse(reader.GetString(1)));
-            var connection = new JsonObject { ["sourceKind"] = reader.GetString(2), ["domainName"] = reader.GetString(3), ["account"] = reader.GetString(4) };
+            if (reader.IsDBNull(0))
+            {
+                throw new JobFailedException(DataSourceJobs.Problem(409, "conflict.state", "Conflict", "No collector reads this data source yet, so the connection cannot be tested."));
+            }
+
+            var collectorId = reader.GetGuid(0);
+            Guid? secretRef = reader.IsDBNull(1) ? null : Guid.Parse(reader.GetString(1));
+            var kind = reader.GetString(2);
+            var connection = kind == "windows_file_server"
+                ? new JsonObject { ["sourceKind"] = kind, ["host"] = reader.GetString(5), ["mode"] = reader.GetString(6), ["account"] = reader.IsDBNull(4) ? null : reader.GetString(4) }
+                : new JsonObject { ["sourceKind"] = kind, ["domainName"] = reader.GetString(3), ["account"] = reader.GetString(4) };
             await reader.DisposeAsync();
             return await DataSourceJobs.RunTestAsync(queue, session, collectorId, id, connection, secretRef, ct);
         }
 
-        var reference = Guid.Parse(payload["credentialRef"]!.GetValue<string>());
+        var reference = DataSourceJobs.CredentialRef(payload);
         try
         {
             return await DataSourceJobs.RunTestAsync(queue, session, Guid.Parse(payload["collectorId"]!.GetValue<string>()), null,
@@ -235,7 +354,10 @@ public sealed class TestDataSourceConnectionJob(TenantSession session, Collector
         }
         finally
         {
-            await vault.DeleteAsync(reference, CancellationToken.None);
+            if (reference is { } pending)
+            {
+                await vault.DeleteAsync(pending, CancellationToken.None);
+            }
         }
     }
 }

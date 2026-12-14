@@ -17,10 +17,14 @@ namespace Lepide.Core.Collection.DataSources;
 
 public sealed record AuditOptions(bool? DirectoryChanges, bool? GroupPolicyChanges, bool? FailedLogons, bool? LogonsAndLogoffs);
 
-public sealed record CreateDataSourceRequest(string? Kind, string? DomainName, string? Account, string? Password, Guid? CollectorId, AuditOptions? AuditOptions,
-    bool? StartNow);
+/// <summary>How a file server is read (§4.2.2): <c>new</c> installs a collector on it; <c>existing</c> uses an enrolled collector.</summary>
+public sealed record CollectorChoice(string? Mode, Guid? Id);
 
-public sealed record UpdateDataSourceRequest(string? Name, AuditOptions? AuditOptions, int? Version);
+/// <summary>The create body of §4.2.2: <c>active_directory</c> fills the first fields, <c>windows_file_server</c> uses host, collector and policy.</summary>
+public sealed record CreateDataSourceRequest(string? Kind, string? DomainName, string? Account, string? Password, Guid? CollectorId, AuditOptions? AuditOptions,
+    bool? StartNow, string? Host = null, CollectorChoice? Collector = null, Guid? PolicyId = null);
+
+public sealed record UpdateDataSourceRequest(string? Name, AuditOptions? AuditOptions, int? Version, Guid? PolicyId = null);
 
 public sealed record UpdateControllerRequest(bool? Included, bool? Preferred, string? IpOverride, int? Version);
 
@@ -53,6 +57,7 @@ public static partial class DataSourcesEndpoints
         group.MapPost("/{id:guid}/stop", (Guid id, TenantSession session, Caller caller, TimeProvider time, CancellationToken ct) => StartStopAsync(id, false, session, caller, time, ct))
             .RequirePermission(CorePermissions.DataSourcesManage);
         group.MapGet("/{id:guid}/domain-controllers", ControllersAsync).RequirePermission(CorePermissions.DataSourcesView);
+        group.MapGet("/{id:guid}/shares", SharesAsync).RequirePermission(CorePermissions.DataSourcesView);
         group.MapPatch("/{id:guid}/domain-controllers/{controllerId:guid}", UpdateControllerAsync).RequirePermission(CorePermissions.DataSourcesManage);
         MapOperations(group);
     }
@@ -123,10 +128,15 @@ public static partial class DataSourcesEndpoints
     /// <summary>The checks the server makes on an Active Directory body before anything is stored (the screen applies the same).</summary>
     private static async Task<Dictionary<string, string[]>> ValidateAsync(CreateDataSourceRequest body, TenantSession session, bool forCreate, CancellationToken ct)
     {
+        if (body.Kind == "windows_file_server")
+        {
+            return await ValidateFileServerAsync(body, session, forCreate, ct);
+        }
+
         var errors = new Dictionary<string, string[]>();
         if (body.Kind != "active_directory")
         {
-            errors["kind"] = [body.Kind is "windows_file_server" or "entra_id" or "microsoft_365"
+            errors["kind"] = [body.Kind is "entra_id" or "microsoft_365"
                 ? "This kind of data source is not available in this version yet."
                 : "Choose a kind of data source."];
             return errors;
@@ -181,6 +191,11 @@ public static partial class DataSourcesEndpoints
     private static async Task<IResult> CreateAsync(HttpContext http, CreateDataSourceRequest body, TenantSession session, IdempotencyStore idempotency, IEntitlements entitlements,
         ISecretVault vault, IJobScheduler scheduler, Caller caller, CancellationToken ct)
     {
+        if (body.Kind == "windows_file_server")
+        {
+            return await CreateFileServerAsync(http, body, session, idempotency, entitlements, vault, scheduler, caller, ct);
+        }
+
         var errors = await ValidateAsync(body, session, true, ct);
         if (errors.TryGetValue("domainName", out var domainErrors) && domainErrors[0].StartsWith("This domain is already", StringComparison.Ordinal))
         {
@@ -235,6 +250,11 @@ public static partial class DataSourcesEndpoints
 
     private static async Task<IResult> TestNewAsync(CreateDataSourceRequest body, TenantSession session, ISecretVault vault, IJobScheduler scheduler, CancellationToken ct)
     {
+        if (body.Kind == "windows_file_server")
+        {
+            return await TestNewFileServerAsync(body, session, vault, scheduler, ct);
+        }
+
         var errors = await ValidateAsync(body, session, false, ct);
         if (errors.Count > 0)
         {
@@ -281,7 +301,7 @@ public static partial class DataSourcesEndpoints
         }
 
         await session.BeginAsync(ct);
-        var current = await session.ScalarAsync<string>("select kind || ':' || name || ':' || version from core.data_sources where id = $1 and removed_at is null for update", ct, id);
+        var current = await session.ScalarAsync<string>("select kind || ':' || version || ':' || name from core.data_sources where id = $1 and removed_at is null for update", ct, id);
         if (current is null)
         {
             await session.RollbackAsync(ct);
@@ -289,10 +309,30 @@ public static partial class DataSourcesEndpoints
         }
 
         var parts = current.Split(':', 3);
-        if (int.Parse(parts[2], System.Globalization.CultureInfo.InvariantCulture) != body.Version)
+        if (body.PolicyId is { } policyId)
+        {
+            if (parts[0] != "windows_file_server")
+            {
+                await session.RollbackAsync(ct);
+                return AccessData.Validation("policyId", "Only a file server has an audit policy.");
+            }
+
+            if (await session.ScalarAsync<bool?>("select true from core.file_audit_policies where id = $1", ct, policyId) is null)
+            {
+                await session.RollbackAsync(ct);
+                return AccessData.Validation("policyId", "Choose an audit policy.");
+            }
+        }
+
+        if (int.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture) != body.Version)
         {
             await session.RollbackAsync(ct);
             return AccessData.VersionConflict();
+        }
+
+        if (body.PolicyId is { } newPolicy)
+        {
+            await session.ExecuteAsync("update core.file_servers set policy_id = $2 where data_source_id = $1", ct, id, newPolicy);
         }
 
         try
@@ -309,9 +349,10 @@ public static partial class DataSourcesEndpoints
             return AccessData.Conflict("conflict.duplicate", "Another data source of this kind has this name.");
         }
 
-        var shown = name ?? parts[1];
+        var shown = name ?? parts[2];
         session.Append(new AuditEntry("core.data_source.updated", $"{caller.DisplayName} changed the data source {shown}", TargetKind: "data_source",
-            TargetId: id.ToString(), TargetName: shown, Details: new JsonObject { ["name"] = name, ["auditOptions"] = body.AuditOptions is null ? null : OptionsJson(body.AuditOptions) }));
+            TargetId: id.ToString(), TargetName: shown,
+            Details: new JsonObject { ["name"] = name, ["auditOptions"] = body.AuditOptions is null ? null : OptionsJson(body.AuditOptions), ["policyId"] = body.PolicyId?.ToString() }));
         session.Publish("core.data_source.updated.v1", new { dataSourceId = id }, "data_source", id.ToString());
         await session.CommitAsync(ct);
         return await GetAsync(id, session, ct);
@@ -369,6 +410,8 @@ public static partial class DataSourcesEndpoints
 
         var (secret, name) = (row[..row.IndexOf('|')], row[(row.IndexOf('|') + 1)..]);
         var now = time.GetUtcNow();
+        // A collector installed for a removed file server is revoked; an unused install token is cancelled.
+        await ReleaseAgentAsync(session, id, caller, now, ct);
         var identities = new List<Guid>();
         await using (var command = await session.CommandAsync("select id from core.identities where data_source_id = $1 and deleted_at is null", ct, id))
         await using (var reader = await command.ExecuteReaderAsync(ct))
@@ -391,6 +434,7 @@ public static partial class DataSourcesEndpoints
         await session.ExecuteAsync("delete from core.collection_checkpoints where data_source_id = $1", ct, id);
         await session.ExecuteAsync("delete from core.domain_controllers where data_source_id = $1", ct, id);
         await session.ExecuteAsync("delete from core.directory_domains where data_source_id = $1", ct, id);
+        await session.ExecuteAsync("delete from core.file_servers where data_source_id = $1", ct, id);
         await session.ExecuteAsync(
             """
             update core.data_sources set removed_at = $2, status = 'stopped', stopped_at = $2, stopped_by = $3, collector_id = null, secret_ref = null,

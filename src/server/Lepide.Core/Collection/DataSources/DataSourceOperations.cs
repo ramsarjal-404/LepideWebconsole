@@ -132,14 +132,27 @@ public static partial class DataSourcesEndpoints
             return AccessData.Validation("ids", "Choose between 1 and 200 data sources.");
         }
 
-        if (body.Command is "uninstall_agent" or "update_agent")
+        if (body.Command is "update_agent")
         {
+            // Needs the collector self-update of §9.6, which is not built yet.
             return AccessData.Validation("command", "This command is not available yet.");
+        }
+
+        if (body.Command is "uninstall_agent" && !caller.Has(CorePermissions.CollectorsManage))
+        {
+            return AuthProblems.MissingPermission();
         }
 
         var results = new JsonArray();
         foreach (var id in body.Ids.Distinct())
         {
+            if (body.Command == "uninstall_agent")
+            {
+                var (state, error) = await UninstallAgentAsync(id, session, caller, time, ct);
+                results.Add(new JsonObject { ["id"] = id.ToString(), ["status"] = state, ["error"] = error });
+                continue;
+            }
+
             var outcome = body.Command switch
             {
                 "start" => await StartStopAsync(id, true, session, caller, time, ct),

@@ -110,7 +110,7 @@ public static class CollectorsEndpoints
         string? sourceName = null;
         if (body.DataSourceId is { } sourceId)
         {
-            sourceName = await session.ScalarAsync<string>("select name from core.data_sources where id = $1 and kind = 'windows_file_server' for update", ct, sourceId);
+            sourceName = await session.ScalarAsync<string>("select name from core.data_sources where id = $1 and kind = 'windows_file_server' and removed_at is null for update", ct, sourceId);
             if (sourceName is null)
             {
                 await session.RollbackAsync(ct);
@@ -121,6 +121,7 @@ public static class CollectorsEndpoints
             await session.ExecuteAsync(
                 "delete from core.collectors where status = 'pending' and id in (select collector_id from core.collector_enrolment_tokens where data_source_id = $1 and used_at is null)",
                 ct, sourceId);
+            await session.ExecuteAsync("update core.file_servers set agent_status = 'enrolling', agent_status_detail = null where data_source_id = $1", ct, sourceId);
         }
 
         var now = time.GetUtcNow();
@@ -147,6 +148,12 @@ public static class CollectorsEndpoints
     private static async Task<IResult> CancelTokenAsync(Guid id, TenantSession session, Caller caller, CancellationToken ct)
     {
         await session.BeginAsync(ct);
+        // A file server waiting for this token goes back to "not installed".
+        await session.ExecuteAsync(
+            """
+            update core.file_servers f set agent_status = 'not_installed' from core.collector_enrolment_tokens t
+            where t.id = $1 and t.used_at is null and t.data_source_id = f.data_source_id and f.agent_status = 'enrolling'
+            """, ct, id);
         var name = await session.ScalarAsync<string>(
             """
             delete from core.collectors c using core.collector_enrolment_tokens t

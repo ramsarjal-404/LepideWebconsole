@@ -1713,6 +1713,29 @@
         }
       }
     },
+    "/api/v1/data-sources/{id}/shares": {
+      "get": {
+        "tags": [
+          "Data sources"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/data-sources/{id}/domain-controllers/{controllerId}": {
       "patch": {
         "tags": [
@@ -2611,6 +2634,28 @@
           }
         }
       },
+      "CollectorChoice": {
+        "required": [
+          "mode",
+          "id"
+        ],
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
       "CollectorItem": {
         "required": [
           "id",
@@ -2894,6 +2939,29 @@
               "null",
               "boolean"
             ]
+          },
+          "host": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "collector": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CollectorChoice"
+              }
+            ]
+          },
+          "policyId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -4245,6 +4313,13 @@
               "integer"
             ],
             "format": "int32"
+          },
+          "policyId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },

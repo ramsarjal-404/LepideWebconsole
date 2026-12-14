@@ -102,7 +102,15 @@ public static partial class CollectorProtocolEndpoints
                 """, ct, collectorId, body.Machine.Trim(), body.Version, body.OsVersion, body.Capabilities ?? [], body.ServiceAccount, now);
             if (sourceId is { } source)
             {
-                await session.ExecuteAsync("update core.data_sources set collector_id = $2, updated_at = $3, version = version + 1 where id = $1", ct, source, collectorId, now);
+                await session.ExecuteAsync(
+                    """
+                    update core.data_sources set collector_id = $2, updated_at = $3, version = version + 1,
+                        status_detail = case when status_detail = $4 then null else status_detail end
+                    where id = $1
+                    """, ct, source, collectorId, now, DataSources.DataSourcesEndpoints.WaitingForCollector);
+                await session.ExecuteAsync(
+                    "update core.file_servers set agent_status = 'installed', agent_status_detail = null, installed_collector_id = $2, mode = 'local' where data_source_id = $1",
+                    ct, source, collectorId);
             }
 
             session.Append(new AuditEntry("core.collector.enrolled", $"Collector {name} on {body.Machine.Trim()} enrolled", TargetKind: "collector",
