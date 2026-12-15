@@ -3224,10 +3224,354 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/graph/effective-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GraphPageOfAccessibleResource"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/graph/who-can-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GraphPageOfAccessHolder"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/graph/access-path": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AccessPaths"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/graph/resource-grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ResourceGrants"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/graph/nested-members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GraphPageOfNestedMember"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/graph/group-memberships": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GraphPageOfGroupMembership"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/graph/blast-radius": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BlastRadius"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/graph/reachable-roots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GraphPageOfReachableRoot"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/graph/reporting-lines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GraphPageOfReportingLine"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AccessHolder: {
+            identity: null | components["schemas"]["IdentityRef"];
+            rights: string[];
+            broad: boolean;
+            principals: null | components["schemas"]["IdentityRef"][];
+            /** Format: int32 */
+            memberCount: number;
+            via: null | string;
+            /** Format: date-time */
+            computedAt: null | string;
+        };
+        AccessibleResource: {
+            resource: components["schemas"]["ResourceRef"];
+            rights: string[];
+            broadVia: null | string[];
+            via: null | string;
+            /** Format: date-time */
+            computedAt: null | string;
+        };
+        AccessPath: {
+            entry: components["schemas"]["PathEntry"];
+            groups: string[];
+            inherited: boolean;
+            share: null | components["schemas"]["PathEntry"];
+            deniedBy: components["schemas"]["PathEntry"][];
+        };
+        AccessPaths: {
+            paths: components["schemas"]["AccessPath"][];
+        };
         AddUserRequest: {
             displayName: null | string;
             email: null | string;
@@ -3327,6 +3671,28 @@ export interface components {
             groupPolicyChanges: null | boolean;
             failedLogons: null | boolean;
             logonsAndLogoffs: null | boolean;
+        };
+        BlastRadius: {
+            /** Format: int32 */
+            reachableRoots: number;
+            byKind: {
+                [key: string]: number;
+            };
+            byDataSource: components["schemas"]["DataSourceRoots"][];
+            byRight: components["schemas"]["RightCounts"];
+            bySensitivity: null | {
+                [key: string]: number;
+            };
+            /** Format: int32 */
+            viaBroadOnly: number;
+            /** Format: int32 */
+            directEntries: number;
+            groups: components["schemas"]["GroupCounts"];
+            /** Format: int32 */
+            manages: number;
+            /** Format: int32 */
+            owns: number;
+            privileged: boolean;
         };
         BulkRequest: {
             command: null | string;
@@ -3441,6 +3807,12 @@ export interface components {
             /** Format: uuid */
             dataSourceId: null | string;
         };
+        DataSourceRoots: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int32 */
+            roots: number;
+        };
         DetectDomainRequest: {
             /** Format: uuid */
             collectorId: null | string;
@@ -3515,10 +3887,109 @@ export interface components {
             /** Format: int32 */
             version: null | number;
         };
+        GrantEntry: {
+            /** Format: int32 */
+            ordinal: number;
+            principalKind: string;
+            /** Format: uuid */
+            identityId: null | string;
+            sid: null | string;
+            name: null | string;
+            rights: string[];
+            /** Format: int64 */
+            rawMask: null | number;
+            /** Format: int32 */
+            inheritanceFlags: null | number;
+            /** Format: int32 */
+            propagationFlags: null | number;
+            effectiveRights: string[];
+            allow: boolean;
+            inherited: boolean;
+            source: string;
+            /** Format: date-time */
+            grantedAt: string;
+            /** Format: int32 */
+            memberCount: null | number;
+        };
+        GraphPageOfAccessHolder: {
+            items: components["schemas"]["AccessHolder"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int64 */
+            total: number;
+        };
+        GraphPageOfAccessibleResource: {
+            items: components["schemas"]["AccessibleResource"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int64 */
+            total: number;
+        };
+        GraphPageOfGroupMembership: {
+            items: components["schemas"]["GroupMembership"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int64 */
+            total: number;
+        };
+        GraphPageOfNestedMember: {
+            items: components["schemas"]["NestedMember"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int64 */
+            total: number;
+        };
+        GraphPageOfReachableRoot: {
+            items: components["schemas"]["ReachableRoot"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int64 */
+            total: number;
+        };
+        GraphPageOfReportingLine: {
+            items: components["schemas"]["ReportingLine"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int64 */
+            total: number;
+        };
+        GroupCounts: {
+            /** Format: int32 */
+            direct: number;
+            /** Format: int32 */
+            nested: number;
+        };
+        GroupMembership: {
+            group: components["schemas"]["IdentityRef"];
+            /** Format: int32 */
+            depth: number;
+        };
         IdDisplayName: {
             /** Format: uuid */
             id: string;
             displayName: string;
+        };
+        IdentityRef: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            displayName: null | string;
+            kind: string;
+            sid: null | string;
+            /** Format: uuid */
+            dataSourceId: null | string;
         };
         IdName: {
             /** Format: uuid */
@@ -3595,6 +4066,11 @@ export interface components {
             total: number;
             totalIsEstimate: boolean;
         };
+        NestedMember: {
+            identity: components["schemas"]["IdentityRef"];
+            /** Format: int32 */
+            depth: number;
+        };
         NewPasswordRequest: {
             newPassword: null | string;
         };
@@ -3606,6 +4082,17 @@ export interface components {
         };
         PatchSettingsRequest: {
             items: null | components["schemas"]["PatchSettingsItem"][];
+        };
+        PathEntry: {
+            /** Format: uuid */
+            resourceId: string;
+            /** Format: uuid */
+            trusteeId: string;
+            rights: string[];
+            allow: boolean;
+            inherited: boolean;
+            /** Format: int32 */
+            ordinal: number;
         };
         PermissionItem: {
             key: string;
@@ -3624,11 +4111,65 @@ export interface components {
             /** Format: int32 */
             version: null | number;
         };
+        ReachableRoot: {
+            /** Format: uuid */
+            resourceId: string;
+            /** Format: uuid */
+            dataSourceId: string;
+            kind: string;
+            path: string;
+            rights: string[];
+            level: string;
+            broadVia: null | string[];
+            direct: boolean;
+        };
         RecoveryCodesResponse: {
             recoveryCodes: string[];
         };
         RemoveMembersRequest: {
             ids: null | string[];
+        };
+        ReportingLine: {
+            /** Format: uuid */
+            identityId: string;
+            /** Format: uuid */
+            managerIdentityId: string;
+            displayName: null | string;
+            department: null | string;
+            jobTitle: null | string;
+            email: null | string;
+            /** Format: uuid */
+            dataSourceId: null | string;
+        };
+        ResourceGrants: {
+            /** Format: uuid */
+            resourceId: string;
+            /** Format: uuid */
+            rootId: null | string;
+            entries: components["schemas"]["GrantEntry"][];
+            shareEntries: components["schemas"]["GrantEntry"][];
+            owners: components["schemas"]["IdentityRef"][];
+            inheritanceBroken: boolean;
+            /** Format: uuid */
+            parentId: null | string;
+            isPermissionRoot: boolean;
+        };
+        ResourceRef: {
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            path: string;
+            name: string;
+            /** Format: uuid */
+            dataSourceId: string;
+        };
+        RightCounts: {
+            /** Format: int32 */
+            read: number;
+            /** Format: int32 */
+            write: number;
+            /** Format: int32 */
+            full: number;
         };
         RoleItem: {
             /** Format: uuid */

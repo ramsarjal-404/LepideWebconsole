@@ -24,6 +24,7 @@ public sealed class CoreModule : IModule
         services.AddScoped<Collection.Ingestion.ScanRuns>();
         services.AddScoped<Graph.BroadClasses>();
         services.AddScoped<Graph.EffectiveAccessCalculator>();
+        services.AddScoped<Lepide.Contracts.Graph.IGraphService, Graph.GraphService>();
         services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Graph.RefreshEffectiveAccessJob>();
         services.AddScoped<Collection.Commands.CommandSigner>();
         services.AddScoped<Collection.Commands.CollectorCommandQueue>();
@@ -83,6 +84,7 @@ public sealed class CoreModule : IModule
         Collection.DataSources.DataSourcesEndpoints.Map(api);
         Collection.FileAuditing.FileAuditingEndpoints.Map(api);
         Notifications.NotificationsEndpoints.Map(api);
+        Graph.GraphEndpoints.Map(api);
     }
 
     public void MapCollectorEndpoints(IEndpointRouteBuilder collector) => Collection.CollectorProtocolEndpoints.Map(collector);

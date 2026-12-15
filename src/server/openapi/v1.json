@@ -2348,10 +2348,339 @@
           }
         }
       }
+    },
+    "/api/v1/graph/effective-access": {
+      "get": {
+        "tags": [
+          "Graph"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphPageOfAccessibleResource"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/graph/who-can-access": {
+      "get": {
+        "tags": [
+          "Graph"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphPageOfAccessHolder"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/graph/access-path": {
+      "get": {
+        "tags": [
+          "Graph"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessPaths"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/graph/resource-grants": {
+      "get": {
+        "tags": [
+          "Graph"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceGrants"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/graph/nested-members": {
+      "get": {
+        "tags": [
+          "Graph"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphPageOfNestedMember"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/graph/group-memberships": {
+      "get": {
+        "tags": [
+          "Graph"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphPageOfGroupMembership"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/graph/blast-radius": {
+      "get": {
+        "tags": [
+          "Graph"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlastRadius"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/graph/reachable-roots": {
+      "get": {
+        "tags": [
+          "Graph"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphPageOfReachableRoot"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/graph/reporting-lines": {
+      "get": {
+        "tags": [
+          "Graph"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphPageOfReportingLine"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "AccessHolder": {
+        "required": [
+          "identity",
+          "rights",
+          "broad",
+          "principals",
+          "memberCount",
+          "via",
+          "computedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "identity": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/IdentityRef"
+              }
+            ]
+          },
+          "rights": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "broad": {
+            "type": "boolean"
+          },
+          "principals": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/IdentityRef"
+            }
+          },
+          "memberCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "via": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "computedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "AccessibleResource": {
+        "required": [
+          "resource",
+          "rights",
+          "broadVia",
+          "via",
+          "computedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "resource": {
+            "$ref": "#/components/schemas/ResourceRef"
+          },
+          "rights": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "broadVia": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "via": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "computedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "AccessPath": {
+        "required": [
+          "entry",
+          "groups",
+          "inherited",
+          "share",
+          "deniedBy"
+        ],
+        "type": "object",
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/PathEntry"
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "inherited": {
+            "type": "boolean"
+          },
+          "share": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PathEntry"
+              }
+            ]
+          },
+          "deniedBy": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PathEntry"
+            }
+          }
+        }
+      },
+      "AccessPaths": {
+        "required": [
+          "paths"
+        ],
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccessPath"
+            }
+          }
+        }
+      },
       "AddUserRequest": {
         "required": [
           "displayName",
@@ -2817,6 +3146,76 @@
               "null",
               "boolean"
             ]
+          }
+        }
+      },
+      "BlastRadius": {
+        "required": [
+          "reachableRoots",
+          "byKind",
+          "byDataSource",
+          "byRight",
+          "bySensitivity",
+          "viaBroadOnly",
+          "directEntries",
+          "groups",
+          "manages",
+          "owns",
+          "privileged"
+        ],
+        "type": "object",
+        "properties": {
+          "reachableRoots": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "byKind": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          "byDataSource": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DataSourceRoots"
+            }
+          },
+          "byRight": {
+            "$ref": "#/components/schemas/RightCounts"
+          },
+          "bySensitivity": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          "viaBroadOnly": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "directEntries": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "groups": {
+            "$ref": "#/components/schemas/GroupCounts"
+          },
+          "manages": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "owns": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "privileged": {
+            "type": "boolean"
           }
         }
       },
@@ -3354,6 +3753,23 @@
           }
         }
       },
+      "DataSourceRoots": {
+        "required": [
+          "id",
+          "roots"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "roots": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "DetectDomainRequest": {
         "required": [
           "collectorId"
@@ -3750,6 +4166,314 @@
           }
         }
       },
+      "GrantEntry": {
+        "required": [
+          "ordinal",
+          "principalKind",
+          "identityId",
+          "sid",
+          "name",
+          "rights",
+          "rawMask",
+          "inheritanceFlags",
+          "propagationFlags",
+          "effectiveRights",
+          "allow",
+          "inherited",
+          "source",
+          "grantedAt",
+          "memberCount"
+        ],
+        "type": "object",
+        "properties": {
+          "ordinal": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "principalKind": {
+            "type": "string"
+          },
+          "identityId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "sid": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rights": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rawMask": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "inheritanceFlags": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "propagationFlags": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "effectiveRights": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "allow": {
+            "type": "boolean"
+          },
+          "inherited": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string"
+          },
+          "grantedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "memberCount": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "GraphPageOfAccessHolder": {
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccessHolder"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "GraphPageOfAccessibleResource": {
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccessibleResource"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "GraphPageOfGroupMembership": {
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupMembership"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "GraphPageOfNestedMember": {
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NestedMember"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "GraphPageOfReachableRoot": {
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReachableRoot"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "GraphPageOfReportingLine": {
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportingLine"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "GroupCounts": {
+        "required": [
+          "direct",
+          "nested"
+        ],
+        "type": "object",
+        "properties": {
+          "direct": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "nested": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "GroupMembership": {
+        "required": [
+          "group",
+          "depth"
+        ],
+        "type": "object",
+        "properties": {
+          "group": {
+            "$ref": "#/components/schemas/IdentityRef"
+          },
+          "depth": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "IdDisplayName": {
         "required": [
           "id",
@@ -3763,6 +4487,48 @@
           },
           "displayName": {
             "type": "string"
+          }
+        }
+      },
+      "IdentityRef": {
+        "required": [
+          "id",
+          "name",
+          "displayName",
+          "kind",
+          "sid",
+          "dataSourceId"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "sid": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dataSourceId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -4062,6 +4828,22 @@
           }
         }
       },
+      "NestedMember": {
+        "required": [
+          "identity",
+          "depth"
+        ],
+        "type": "object",
+        "properties": {
+          "identity": {
+            "$ref": "#/components/schemas/IdentityRef"
+          },
+          "depth": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "NewPasswordRequest": {
         "required": [
           "newPassword"
@@ -4123,6 +4905,43 @@
             "items": {
               "$ref": "#/components/schemas/PatchSettingsItem"
             }
+          }
+        }
+      },
+      "PathEntry": {
+        "required": [
+          "resourceId",
+          "trusteeId",
+          "rights",
+          "allow",
+          "inherited",
+          "ordinal"
+        ],
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "trusteeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rights": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "allow": {
+            "type": "boolean"
+          },
+          "inherited": {
+            "type": "boolean"
+          },
+          "ordinal": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -4204,6 +5023,57 @@
           }
         }
       },
+      "ReachableRoot": {
+        "required": [
+          "resourceId",
+          "dataSourceId",
+          "kind",
+          "path",
+          "rights",
+          "level",
+          "broadVia",
+          "direct"
+        ],
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dataSourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "rights": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "level": {
+            "type": "string"
+          },
+          "broadVia": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "direct": {
+            "type": "boolean"
+          }
+        }
+      },
       "RecoveryCodesResponse": {
         "required": [
           "recoveryCodes"
@@ -4233,6 +5103,167 @@
               "type": "string",
               "format": "uuid"
             }
+          }
+        }
+      },
+      "ReportingLine": {
+        "required": [
+          "identityId",
+          "managerIdentityId",
+          "displayName",
+          "department",
+          "jobTitle",
+          "email",
+          "dataSourceId"
+        ],
+        "type": "object",
+        "properties": {
+          "identityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "managerIdentityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "department": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "jobTitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dataSourceId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "ResourceGrants": {
+        "required": [
+          "resourceId",
+          "rootId",
+          "entries",
+          "shareEntries",
+          "owners",
+          "inheritanceBroken",
+          "parentId",
+          "isPermissionRoot"
+        ],
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rootId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrantEntry"
+            }
+          },
+          "shareEntries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrantEntry"
+            }
+          },
+          "owners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IdentityRef"
+            }
+          },
+          "inheritanceBroken": {
+            "type": "boolean"
+          },
+          "parentId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "isPermissionRoot": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ResourceRef": {
+        "required": [
+          "id",
+          "kind",
+          "path",
+          "name",
+          "dataSourceId"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "dataSourceId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "RightCounts": {
+        "required": [
+          "read",
+          "write",
+          "full"
+        ],
+        "type": "object",
+        "properties": {
+          "read": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "write": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "full": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -4993,6 +6024,9 @@
     },
     {
       "name": "File auditing"
+    },
+    {
+      "name": "Graph"
     }
   ]
 }
