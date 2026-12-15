@@ -86,6 +86,7 @@ public sealed class CoreModule : IModule
         Notifications.NotificationsEndpoints.Map(api);
         Graph.GraphEndpoints.Map(api);
         Collection.IdentitiesEndpoints.Map(api);
+        Collection.ResourcesEndpoints.Map(api);
     }
 
     public void MapCollectorEndpoints(IEndpointRouteBuilder collector) => Collection.CollectorProtocolEndpoints.Map(collector);

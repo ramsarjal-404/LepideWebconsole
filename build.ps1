@@ -7,13 +7,13 @@
   ./build.ps1 unit        # one stage
   ./build.ps1 openapi     # accept a reviewed OpenAPI change (rewrites src/server/openapi/v1.json)
 
-Stages: restore, lint, build, unit, architecture, integration, contract, e2e, deploy, ci.
+Stages: restore, lint, build, unit, architecture, integration, contract, e2e, deploy, ci; lab-exit (M4 exit tests against the lab, not in ci).
 Exit code 0 when every requested stage passed; 1 otherwise. Skipped suites are printed as SKIPPED, never as passed.
 #>
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('restore', 'lint', 'build', 'unit', 'architecture', 'integration', 'contract', 'e2e', 'deploy', 'ci', 'openapi')]
+    [ValidateSet('restore', 'lint', 'build', 'unit', 'architecture', 'integration', 'contract', 'e2e', 'deploy', 'ci', 'openapi', 'lab-exit')]
     [string]$Stage = 'ci'
 )
 
@@ -62,9 +62,10 @@ function Write-Summary {
     $script:Summary | Format-Table -AutoSize | Out-String | Write-Host
 }
 
-function Invoke-DotnetTest([string]$Project, [string]$Name) {
+function Invoke-DotnetTest([string]$Project, [string]$Name, [string]$Filter = '') {
     $trx = "$Name.trx"
-    dotnet test (Join-Path $Root $Project) --no-build --nologo --logger "trx;LogFileName=$trx" --results-directory $Results
+    $extra = if ($Filter) { @('--filter', $Filter) } else { @() }
+    dotnet test (Join-Path $Root $Project) --no-build --nologo --logger "trx;LogFileName=$trx" --results-directory $Results @extra
 }
 
 $stages = @{
@@ -103,7 +104,15 @@ $stages = @{
         }
     }
     architecture = { Invoke-Step 'architecture' { Invoke-DotnetTest 'tests\architecture\Lepide.Tests.Architecture.csproj' 'architecture' } }
-    integration  = { Invoke-Step 'integration' { Invoke-DotnetTest 'tests\integration\Lepide.Tests.Integration.csproj' 'integration' } }
+    # The lab exit tests (Category=Lab) need the Hyper-V lab and its manifests; they run only in lab-exit, never in ci.
+    integration  = { Invoke-Step 'integration' { Invoke-DotnetTest 'tests\integration\Lepide.Tests.Integration.csproj' 'integration' 'Category!=Lab' } }
+    'lab-exit'   = {
+        Invoke-Step 'lab-exit' {
+            dotnet build (Join-Path $Root 'tests\integration\Lepide.Tests.Integration.csproj') --nologo -v q
+            if ($LASTEXITCODE -ne 0) { return }
+            Invoke-DotnetTest 'tests\integration\Lepide.Tests.Integration.csproj' 'lab-exit' 'Category=Lab'
+        }
+    }
     contract     = {
         Invoke-Step 'contract' {
             Invoke-DotnetTest 'tests\contract\Lepide.Tests.Contract.csproj' 'contract'
