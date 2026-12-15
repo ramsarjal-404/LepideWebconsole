@@ -2116,6 +2116,7 @@ export interface paths {
             parameters: {
                 query?: {
                     "filter[kind]"?: string;
+                    "filter[kind][in]"?: string;
                     "filter[status]"?: string;
                     "filter[collectorId]"?: string;
                 };
@@ -3539,6 +3540,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/identities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["IdentityPage"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/identities/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["IdentityListItem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3980,6 +4053,32 @@ export interface components {
             /** Format: uuid */
             id: string;
             displayName: string;
+        };
+        IdentityListItem: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            dataSourceId: null | string;
+            kind: string;
+            name: string;
+            displayName: null | string;
+            upn: null | string;
+            email: null | string;
+            sid: null | string;
+            enabled: null | boolean;
+            privileged: boolean;
+            /** Format: date-time */
+            lastLogonAt: null | string;
+            deleted: boolean;
+        };
+        IdentityPage: {
+            items: components["schemas"]["IdentityListItem"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int64 */
+            total: number;
         };
         IdentityRef: {
             /** Format: uuid */

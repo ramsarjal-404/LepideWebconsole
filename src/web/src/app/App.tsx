@@ -7,6 +7,11 @@ import { HelpPage } from '../modules/core/login/HelpPage';
 import { LoginPage } from '../modules/core/login/LoginPage';
 import { PasswordPage } from '../modules/core/login/PasswordPage';
 import { VerifyPage } from '../modules/core/login/VerifyPage';
+import { AddDataSourcePage } from '../modules/core/data-sources/AddDataSourcePage';
+import { FileServersTab } from '../modules/core/data-sources/FileServersTab';
+import { GeneralTab } from '../modules/core/data-sources/GeneralTab';
+import { RulesTab } from '../modules/core/data-sources/RulesTab';
+import { UsersTab } from '../modules/core/data-sources/UsersTab';
 import { HomePage } from '../modules/core/home/HomePage';
 import { RoleManagementPage } from '../modules/core/roles/RoleManagementPage';
 import { ApplicationUrlPage } from '../modules/core/settings/ApplicationUrlPage';
@@ -31,6 +36,11 @@ export const routes: RouteObject[] = [
     children: [
       { path: '/', element: <HomePage /> },
       { path: '/settings', element: <SettingsIndex /> },
+      { path: '/settings/add-data-source', element: <AddDataSourcePage /> },
+      { path: '/settings/add-data-source/file-server', element: <FileServersTab /> },
+      { path: '/settings/add-data-source/file-server/rules', element: <RulesTab /> },
+      { path: '/settings/add-data-source/file-server/users', element: <UsersTab /> },
+      { path: '/settings/add-data-source/file-server/general', element: <GeneralTab /> },
       { path: '/settings/general', element: <GeneralSettingsPage /> },
       { path: '/settings/role-management', element: <RoleManagementPage /> },
       { path: '/settings/logs', element: <LogsPage /> },

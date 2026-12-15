@@ -100,17 +100,29 @@ public static partial class DataSourcesEndpoints
     public static readonly (string Kind, string Metric, bool Available)[] Kinds =
     [
         ("active_directory", "active_directory_domains", true),
-        ("windows_file_server", "windows_file_servers", false),
+        ("windows_file_server", "windows_file_servers", true),
         ("entra_id", "entra_id_tenants", false),
         ("microsoft_365", "microsoft_365_tenants", false),
     ];
 
     private static async Task<IResult> ListAsync(TenantSession session, [FromQuery(Name = "filter[kind]")] string? kind,
-        [FromQuery(Name = "filter[status]")] string? status, [FromQuery(Name = "filter[collectorId]")] Guid? collectorId, CancellationToken ct)
+        [FromQuery(Name = "filter[kind][in]")] string? kinds, [FromQuery(Name = "filter[status]")] string? status,
+        [FromQuery(Name = "filter[collectorId]")] Guid? collectorId, CancellationToken ct)
     {
+        string[]? kindList = null;
+        if (!string.IsNullOrWhiteSpace(kinds))
+        {
+            kindList = kinds.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (kindList.FirstOrDefault(k => !Kinds.Any(x => x.Kind == k)) is { } unknown)
+            {
+                return ApiProblem.Create(StatusCodes.Status400BadRequest, "request.filter_value_invalid", "Bad request", $"There is no data source kind {unknown}.");
+            }
+        }
+
         var items = await DataSourceViews.ListAsync(session,
-            " where s.removed_at is null and ($1::text is null or s.kind = $1) and ($2::text is null or s.status = $2) and ($3::uuid is null or s.collector_id = $3)",
-            [kind, status, collectorId], ct);
+            " where s.removed_at is null and ($1::text is null or s.kind = $1) and ($2::text is null or s.status = $2) and ($3::uuid is null or s.collector_id = $3)"
+            + " and ($4::text[] is null or s.kind = any($4))",
+            [kind, status, collectorId, kindList], ct);
         var list = new JsonObject { ["items"] = new JsonArray(items.Cast<JsonNode>().ToArray()), ["nextCursor"] = null, ["total"] = items.Count };
         return Results.Text(list.ToJsonString(), "application/json");
     }

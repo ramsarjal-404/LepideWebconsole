@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-14",
+  "updatedAt": "2026-12-15",
   "currentMilestone": "M2",
   "milestones": {
     "M0": {
@@ -193,7 +193,8 @@
         "Phase 3b collector file-server runner: FileServerSettings (local mode needs no account; remote mode opens its credential; the compiled policy is in the fingerprint), ReaderHost runs file servers beside Active Directory sources, FileActivityReader (2,000 records a read until drained, 2-second wait only after an empty read, minutes built once the log passes them by 5 seconds, the look-backs of rules 1 to 5 asked of the log by handle, logon and path, the 4670 re-read, the first start kept at once, positions with the rows), FileServerScanner (shares, folders, folder and share permissions, local accounts in one scan run between scan markers, unreadable folders listed), PermissionRereader (§9.9.3 step 8), FileServerSourceRunner (baseline, Scan now, weekly reconcile, share table refreshed by each scan), FileServerCounters and CollectorReport (capabilities and per-source 24-hour counts in the heartbeat). Windows side, lab-verified only: WindowsFileServerConnection (IPC$ with the source's account in remote mode), EventLogFileSource (XPath look-backs), WindowsFileServerHost (NetShareGetInfo 502 share permissions, backup-semantics folder IDs, AclReader from the raw descriptor, NetUserEnum, NetLocalGroupEnum, NetLocalGroupGetMembers). Tests: FileServerRunnerTests (12), SessionTests heartbeat test, two defect tests (M4-D1, M4-D2), each red first.",
         "Phase 4 server ingestion for file servers: the permissions stream joins the state lane (after memberships). Each record replaces the entries of its source on one resource as has_permission edges, diffed by trustee and entryKey and published per change with every property of 9.9.3 step 5; it sets the owner, attributes.inheritanceDisabled, attributes.permissionRoot and permission_root_id for the resource and the descendants that take their root from it. A completed permissions scan closes the edges of resources it did not send (resources.permissions_seen_at, migration 0013), with the 30% guard. Local memberships carry origin local. A renamed folder recomputes its descendants' paths. File events get extra.folderResourceId (the folder target itself, else the folder or share with the longest path the target is under) and a registered file target is found by path. Tests: FileServerIngestionTests (5), red before the fix for the reasons named, green after.",
         "Phase 5 effective access (9.14.3-9.14.5): AccessRights and RightsLevel.From in Lepide.Contracts.Graph (names from masks, the reduction, levels); AccessWalk (granted and denied masks in ordinal order, inherit-only entries left out); broad principals and broad classes (Everyone, Authenticated Users unless a guest, Domain Users, each server's BUILTIN\\Users, groups over core.graph.broad_group_member_threshold) kept current by the state lane for the identities a batch touched; EffectiveAccessCalculator stores one row per named identity (zero-rights rows included) and one per broad signature, ANDed with the share's walk under a share, with via paths and deniedBy; core.effective_access_queue fed by permission changes, membership changes, new classes, moves and scan reconciles; core.graph.refresh_effective_access every minute (50-second budget, changes before scans, core.effective_access.refreshed.v1 every 500 roots and at the end). Migration 0014. Tests: EffectiveAccessWalkTests (13, the worked examples of 9.14.4), EffectiveAccessTests (2: worked examples 1-3 end to end from a directory source and a file server source; a membership change re-queues and refreshes), red before the implementation, green after.",
-        "Phase 5b graph reads (9.14.6, 4.5): IGraphService in Lepide.Contracts.Graph and GraphService (EffectiveAccess: own rows first, else the signature row of the identity's class, plus owner rights for what it owns; WhoCanAccess: named rows, signature rows with principals and member counts or expandBroad members, the asked resource's owner added with via owner and Owner Rights entries honoured; ResourceGrants as granted with per-entry effective rights, member counts and share entries; AccessPath with the group chain, share entry and denies, at most 20; NestedMembers; GroupMemberships; BlastRadius; ReachableRoots; ReportingLines) and the nine GET /graph endpoints under core.graph.query. OpenAPI and web types regenerated (additions only). Tests: GraphReadTests (5, over the GraphLab worked examples now shared with EffectiveAccessTests), red (404) before the endpoints, green after."
+        "Phase 5b graph reads (9.14.6, 4.5): IGraphService in Lepide.Contracts.Graph and GraphService (EffectiveAccess: own rows first, else the signature row of the identity's class, plus owner rights for what it owns; WhoCanAccess: named rows, signature rows with principals and member counts or expandBroad members, the asked resource's owner added with via owner and Owner Rights entries honoured; ResourceGrants as granted with per-entry effective rights, member counts and share entries; AccessPath with the group chain, share entry and denies, at most 20; NestedMembers; GroupMemberships; BlastRadius; ReachableRoots; ReportingLines) and the nine GET /graph endpoints under core.graph.query. OpenAPI and web types regenerated (additions only). Tests: GraphReadTests (5, over the GraphLab worked examples now shared with EffectiveAccessTests), red (404) before the endpoints, green after.",
+        "Phase 6 file server screens: GET /identities and /identities/{id} (core.identities.view; filter[dataSourceId], filter[kind][in], enabled, privileged, deleted; q over name, display name, UPN, email and SID; sorts; paging). Setting core.collectors.settings {bufferLimitGb 1-500, autoUpdate} (core.collectors.manage), sent in the collector configuration as bufferLimitBytes and autoUpdate. /data-sources summary marks windows_file_server available; list takes filter[kind][in]; user group members carry account, origin, userType (domain_user, domain_group, local_user, local_group) and deleted. Web: Add data source page (tiles, search, empty and error states), the File server page frame (crumbs, four tab routes) with File servers (table, Actions card, bulk results with skipped rows, Add and Modify dialogs, Install agent dialog, row menu, details drawer, 5 s polling), Audit rules and policies (Rules and Policies views, ?view=, dialogs, enable/disable/delete), User groups (grouped rows, 25 groups a page, 50 users a group, search, Add/Edit dialog with identity pickers, remove and delete) and General settings (Collector connection, Collector settings form, ?section=). Evidence: FileServerScreenApiTests 4 failed first (available false, userType user, 404 on /identities and the setting), then 4 of 4 passed with FileAuditingTests; web fileServer.test.tsx 14 render tests failed before the pages existed, then 32 of 32; e2e 07-file-server.spec.ts."
       ],
       "decisionsSoFar": [
         "D-M4-01 M4 (file server connector and screens) is built before M3 on the user's instruction, against the build-order rule that nothing in a later milestone starts while an earlier exit test fails. M2 cannot close until the lab exists and M3 has not started. GT-02 needs activity that can be filtered, which M3 reporting provides; M4 provides a minimal filtered activity list until then. Reversal cost low: no M4 code depends on M3.",
@@ -217,14 +218,18 @@
         "D-M4-19 effective_access.via is an object {paths: [...up to 5], deniedBy?: [...]}; a path's groups list holds the entry's trustee group, not the full chain (AccessPath computes the chain on demand).",
         "D-M4-20 The lists of what an identity reaches (EffectiveAccess, ReachableRoots, BlastRadius) leave out resources of kind share: a share's own rows hold its share permissions alone, and the folder at the share's root holds the answer with the share applied. WhoCanAccess and ResourceGrants on a share still answer for it.",
         "D-M4-21 asOf is refused with 422 graph.as_of_unavailable until effective-access history is kept; the current answer is never returned in its place.",
-        "D-M4-22 Owner rights are read and change permissions (0x60000) unless the owner's root holds Owner Rights (S-1-3-4) entries, which then decide them alone; a group owner gives them to its non-group members."
+        "D-M4-22 Owner rights are read and change permissions (0x60000) unless the owner's root holds Owner Rights (S-1-3-4) entries, which then decide them alone; a group owner gives them to its non-group members.",
+        "D-M4-23 Settings opens Add data source first, as item 1 of core.md 8.3; the M1 e2e spec that expected General settings first now follows the link from Add data source.",
+        "D-M4-24 The file server screens' page loads do not retry (react-query retry false), so a failed load shows the specification's error state with Try again at once instead of after three silent retries.",
+        "D-M4-25 GET /identities takes any pageSize from 1 to 100 (the pickers ask for 50, core-collection.md 4.5 names no fixed list); filter[kind] and filter[kind][in] are both accepted.",
+        "D-M4-26 The design system has no chevron-left icon: the ghost All data sources button has no icon (screen 2.1 names chevron-left); raise with the design system owner.",
+        "D-M4-27 The clock spec is 99-clock.spec.ts so it stays last as spec files are added (D-M1-49): 07-file-server sorted after 06-clock and its sign-in failed on a code worked out from the real time.",
+        "D-M4-28 Lepide.LicenceIssuer takes --limits metric=n|null; the development licence lists every metered metric with null, so a metric added later must be added to it when the licence is next reissued."
       ],
       "openItems": [
         "bulk update_agent still answers 422 \"not available yet\": it needs collector self-update from a signed package (core-collection.md 9.6), not built",
         "PUT /data-sources/{id}/connection for a file server (change to an existing collector, account or password) is not built; Modify file server needs it",
         "the connection test that runs when a local-mode collector enrols (9.9.6 last line) is not built; the collector side of connection_test for windows_file_server comes with the connector (phase 3)",
-        "GET /data-sources/summary keeps windows_file_server available=false until the connector exists (phase 3)",
-        "General tab collector settings (core.collectors.settings: bufferLimitGb, autoUpdate; TC-GENERAL-06, 07) are not built; the configuration still sends the 10 GB default and autoUpdate false",
         "Lab fixtures for the file server (A-14, TC-COLL-12): WindowsFileServerEnvironment, NetShareEnum, AclReader and the Security log reads are verified only in the lab (Hyper-V lab, M2 lab item).",
         "Moved and renamed folders are not yet sent as resources records when their event is processed (§9.9.3 step 8 second sentence); the weekly reconcile and Scan now bring them up to date.",
         "A child resource whose parent is unknown is not given the source's root (9.7.3 step 3); it is attached when the parent arrives.",
@@ -233,22 +238,32 @@
         "Effective access rows are inserted one statement per row; measure with A-COLL-14 at 100,000 identities and move to COPY if needed.",
         "Graph asOf (effective-access history) is not built; the endpoints answer 422 for it.",
         "BlastRadius.bySensitivity is null until classification results exist (Identify module).",
-        "GraphService reads row by row for owner rights and member counts; measure with A-COLL-14 before the screens rely on large lists."
+        "GraphService reads row by row for owner rights and member counts; measure with A-COLL-14 before the screens rely on large lists.",
+        "GET /collectors/installer is not mapped: the Install agent dialog's Download installer gets 404 until the collector is packaged as a signed MSI (packaging, M11 release work).",
+        "Modify file server sends a connection change to PUT /data-sources/{id}/connection, which is not built for file servers (open item above); the policy change works through PATCH.",
+        "The minimal filtered file activity list (phase 6 optional) is not built; file activity is reported from M3 reporting screens.",
+        "Add data source › Active Directory route (/settings/add-data-source/active-directory) is M2 and not built; its tile leads to Page not found."
+      ],
+      "fixedDefects": [
+        "M4-D3 (sev 3, test harness): the new 07-file-server e2e spec ran after 06-clock, which had moved the server clock, so the administrator's code was refused at /login/verify; shown by the phase 6 gate's e2e stage (1 failed, 5 not run); the clock spec is renamed 99-clock (D-M4-27).",
+        "M4-D4 (sev 3): IdentitiesEndpoints kept its sorts in a static Dictionary, refused by the architecture rule on shared mutable state (SharedStateTests); shown by the first phase 6 gate's architecture stage; replaced by a switch expression.",
+        "M4-D5 (sev 2): the committed development licence had an empty limits map, and a missing metric means 0 (core.md 9.5), so every development, pipeline and lab installation was refused every data source (Add data source showed \"Your licence does not include a data source\"); core.md 9.5 gives the development licence null limits. Shown by the 07-file-server e2e spec and by LicenceTests.The_development_licence_has_null_limits_for_every_metric failing on all five metrics; Lepide.LicenceIssuer takes --limits and development.lic is reissued (serial 2) with every metric null.",
+        "M4-D6 (sev 3, test): the new 07-file-server e2e spec had not yet run against a deployment: it ticked a row with check() on the design system's 1-pixel input (03-role-management clicks label.lf-check), named the built-in rule 'Temporary files' (it is 'Temporary and system files') and used tab and heading names that matched two elements. Each shown by the spec failing alone against a fresh installation; locators corrected, no assertion removed."
       ]
     }
   },
   "lastGate": {
     "at": "2026-12-15",
-    "commit": "M4 phase 5b graph reads",
+    "commit": "M4 phase 6 file server screens",
     "stages": {
       "restore": "passed",
       "lint": "passed",
       "build": "passed",
-      "unit": "359 passed (web 64)",
+      "unit": "359 passed (web 96)",
       "architecture": "30 passed",
-      "integration": "237 passed",
+      "integration": "242 passed",
       "contract": "1 passed",
-      "e2e": "32 passed",
+      "e2e": "38 passed (rerun of e2e and deploy after spec-only fixes M4-D6; the full run before them had every earlier stage passing)",
       "deploy": "passed"
     }
   },

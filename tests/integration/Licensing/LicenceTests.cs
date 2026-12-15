@@ -44,6 +44,18 @@ public sealed class LicenceTests(ServerFixture server) : IClassFixture<ServerFix
     }
 
     [Fact]
+    public void The_development_licence_has_null_limits_for_every_metric_so_nothing_is_refused()
+    {
+        // core.md 9.5: the development licence has null limits (null means unlimited; a missing metric means 0), so development, the pipeline
+        // and the lab can add data sources of every kind.
+        var path = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "fixtures", "licences", "development.lic");
+        var document = Lepide.Infrastructure.Licensing.LicenceCodec.Read(Lepide.Infrastructure.Licensing.LicenceCodec.Parse(File.ReadAllBytes(path)).Licence);
+
+        Assert.Equal("development", document.Kind);
+        Assert.All(Metrics.All, m => Assert.True(document.Limits.TryGetValue(m.Key, out var limit) && limit is null, $"{m.Key} is not unlimited"));
+    }
+
+    [Fact]
     public async Task TC_CORE_62_each_replacement_publishes_the_modules_and_what_changed_and_an_unchanged_refresh_publishes_nothing()
     {
         var admin = await AdminAsync(ServerFixture.HostB);

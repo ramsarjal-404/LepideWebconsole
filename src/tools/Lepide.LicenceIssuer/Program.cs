@@ -7,7 +7,8 @@ namespace Lepide.LicenceIssuer;
 /// Internal tool, never shipped (core.md §9.5 "Issuing"): makes Ed25519 key pairs and signs licence documents.
 ///   generate-key --out key.txt
 ///   issue --key key.txt --key-id id --licence-id id --serial n --customer name --kind development --deployment any
-///         --valid-from 2026-01-01 --valid-to 2099-12-31 [--grace-days 30] [--modules auditor,trust] [--installation id] [--tenant id] --out file.lic
+///         --valid-from 2026-01-01 --valid-to 2099-12-31 [--grace-days 30] [--modules auditor,trust] [--installation id] [--tenant id]
+///         [--limits windows_file_servers=10,enabled_users=null] --out file.lic
 /// </summary>
 internal static class IssuerProgram
 {
@@ -32,7 +33,7 @@ internal static class IssuerProgram
                         DateTimeOffset.UtcNow, Date(options["valid-from"]), Date(options["valid-to"]),
                         options.TryGetValue("grace-days", out var grace) ? int.Parse(grace, CultureInfo.InvariantCulture) : 30,
                         options.TryGetValue("modules", out var modules) && modules.Length > 0 ? modules.Split(',') : [],
-                        [], new Dictionary<string, long?>());
+                        [], Limits(options.GetValueOrDefault("limits")));
                     var signed = LicenceCodec.Sign(LicenceCodec.Build(document), options["key-id"], key);
                     LicenceCodec.Read(signed.Licence); // refuse to write a document the product would not read
                     File.WriteAllText(options["out"], signed.ToFileJson());
@@ -48,6 +49,24 @@ internal static class IssuerProgram
             Console.Error.WriteLine(e.Message);
             return 1;
         }
+    }
+
+    /// <summary>metric=n or metric=null, comma-separated: null is unlimited, a metric left out is 0 (core.md 9.5).</summary>
+    private static Dictionary<string, long?> Limits(string? text)
+    {
+        var limits = new Dictionary<string, long?>(StringComparer.Ordinal);
+        foreach (var pair in (text ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var parts = pair.Split('=', 2);
+            if (parts.Length != 2)
+            {
+                throw new FormatException($"--limits takes metric=n or metric=null, not {pair}.");
+            }
+
+            limits[parts[0]] = parts[1] == "null" ? null : long.Parse(parts[1], CultureInfo.InvariantCulture);
+        }
+
+        return limits;
     }
 
     private static DateTimeOffset Date(string text) => DateTimeOffset.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal);

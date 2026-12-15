@@ -554,10 +554,21 @@ public static class FileAuditingEndpoints
         select g.id, g.name, g.description, g.version,
                coalesce((select json_agg(json_build_object('id', r.id, 'name', r.name) order by lower(r.name)) from core.file_audit_rule_user_groups x
                          join core.file_audit_rules r on r.id = x.rule_id where x.group_id = g.id), '[]')::text,
-               coalesce((select json_agg(json_build_object('identityId', i.id, 'name', i.name, 'displayName', i.display_name,
-                                                           'origin', coalesce(s.name, 'Built-in'), 'userType', i.kind) order by lower(coalesce(i.display_name, i.name)))
+               coalesce((select json_agg(json_build_object(
+                                   'identityId', i.id, 'name', i.name, 'displayName', i.display_name,
+                                   'account', coalesce(case when f.host is not null then upper(split_part(f.host, '.', 1))
+                                                            when d.dns_name is not null then coalesce(d.netbios_name, upper(split_part(d.dns_name, '.', 1))) end
+                                                       || '\', '') || i.name,
+                                   'origin', coalesce(f.host, d.dns_name, s.name, 'Built-in'),
+                                   'userType', case when i.kind = 'group' then case when f.host is not null then 'local_group' else 'domain_group' end
+                                                    when f.host is not null or coalesce((i.attributes ->> 'local')::bool, false) then 'local_user'
+                                                    else 'domain_user' end,
+                                   'deleted', i.deleted_at is not null) order by lower(coalesce(i.display_name, i.name)))
                          from core.file_audit_user_group_members m join core.identities i on i.id = m.identity_id
-                         left join core.data_sources s on s.id = i.data_source_id where m.group_id = g.id), '[]')::text
+                         left join core.data_sources s on s.id = i.data_source_id
+                         left join core.directory_domains d on d.data_source_id = i.data_source_id
+                         left join core.file_servers f on f.data_source_id = i.data_source_id
+                         where m.group_id = g.id), '[]')::text
         from core.file_audit_user_groups g
         """;
 

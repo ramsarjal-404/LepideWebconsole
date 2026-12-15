@@ -25,6 +25,7 @@ public static class CoreSettings
     public const string StorageWarnFreeGb = "core.storage.warn_free_gb";
     public const string ApplicationUrl = "core.application_url";
     public const string HeartbeatSeconds = "core.collection.heartbeat_seconds";
+    public const string CollectorsSettings = "core.collectors.settings";
     public const string AdReconcileCron = "core.collection.active_directory.reconcile_cron";
     public const string LogonIncludeComputerAccounts = "core.collection.logon.include_computer_accounts";
     public const string MaxStagedBatches = "core.ingestion.max_staged_batches";
@@ -67,6 +68,23 @@ public static class CoreSettings
             : "Choose a time zone from the list.";
 
     /// <summary><c>{ enabled: bool, ranges: string[] }</c>, up to 100 IPv4 or IPv6 addresses or CIDR ranges.</summary>
+    /// <summary>
+    /// <c>{ bufferLimitGb, autoUpdate }</c> (settings-add-data-source-file-server-general.md §2.2): a whole number of gigabytes from 1 to 500
+    /// and a switch. The collector configuration sends them as <c>bufferLimitBytes</c> and <c>autoUpdate</c>.
+    /// </summary>
+    public static string? CollectorSettingsRule(JsonNode? node)
+    {
+        if (node is not JsonObject o || o.Count != 2 || o["bufferLimitGb"] is not JsonValue limit || o["autoUpdate"] is not JsonValue auto
+            || !auto.TryGetValue<bool>(out _))
+        {
+            return "Enter the buffer limit and the automatic update choice.";
+        }
+
+        return limit.GetValueKind() == JsonValueKind.Number && limit.TryGetValue<int>(out var gb) && gb is >= 1 and <= 500 && limit.ToJsonString() == gb.ToString()
+            ? null
+            : "Enter a whole number from 1 to 500.";
+    }
+
     public static string? IpAllowListRule(JsonNode? node)
     {
         if (node is not JsonObject o || o["enabled"] is not JsonValue e || !e.TryGetValue<bool>(out _) || o["ranges"] is not JsonArray ranges)
@@ -103,6 +121,7 @@ public static class CoreSettings
         new(ExpiredSessionsDays, () => N(30), WholeNumber(1, 90), CorePermissions.SettingsManage),
         new(SubscriptionZip, () => N(false), Boolean, CorePermissions.SettingsManage),
         new(HeartbeatSeconds, () => N(60), WholeNumber(30, 300), CorePermissions.CollectorsManage),
+        new(CollectorsSettings, () => N(new { bufferLimitGb = 10, autoUpdate = false }), CollectorSettingsRule, CorePermissions.CollectorsManage, Label: "Collector settings"),
         new(AdReconcileCron, () => N("0 3 * * 0"), n => Text(n, 9, 100), CorePermissions.DataSourcesManage),
         new(LogonIncludeComputerAccounts, () => N(false), Boolean, CorePermissions.DataSourcesManage),
         new(MaxStagedBatches, () => N(2_000), WholeNumber(100, 100_000), CorePermissions.DataSourcesManage),

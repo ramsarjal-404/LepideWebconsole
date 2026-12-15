@@ -95,13 +95,14 @@ public sealed class CollectorConfigService(TenantSession session, ISettings sett
             options["filters"] = filters.DeepClone();
         }
 
+        var collectorSettings = await settings.GetAsync<JsonObject>(CoreSettings.CollectorsSettings, ct);
         var document = new JsonObject
         {
             ["tenantId"] = tenant.TenantId.ToString(),
             ["collectorId"] = collectorId.ToString(),
             ["heartbeatSeconds"] = await settings.GetAsync<int>(CoreSettings.HeartbeatSeconds, ct),
-            ["bufferLimitBytes"] = CollectorProtocolEndpoints.DefaultBufferLimitBytes,
-            ["autoUpdate"] = false,
+            ["bufferLimitBytes"] = collectorSettings?["bufferLimitGb"]?.GetValue<long>() is { } gb ? gb * 1024 * 1024 * 1024 : CollectorProtocolEndpoints.DefaultBufferLimitBytes,
+            ["autoUpdate"] = collectorSettings?["autoUpdate"]?.GetValue<bool>() ?? false,
             ["latestVersion"] = ProductVersion.Current,
             ["serverThumbprints"] = new JsonArray(server.Thumbprint),
             ["commandKeys"] = new JsonArray((await signer.PublicKeysAsync(ct)).Select(k => (JsonNode)new JsonObject { ["keyId"] = k.KeyId, ["publicKey"] = k.PublicKey }).ToArray()),

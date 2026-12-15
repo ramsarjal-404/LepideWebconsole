@@ -13,6 +13,7 @@ const has = (s: Session, key: string) => s.permissions.includes(key);
  * sections of later milestones have no item until they are built.
  */
 export const SETTINGS_ITEMS: SettingsItem[] = [
+  { value: 'add-data-source', label: 'Add data source', icon: 'plug', to: '/settings/add-data-source', shown: (s) => has(s, 'core.data_sources.view') },
   { value: 'general', label: 'General settings', icon: 'sliders', to: '/settings/general', shown: (s) => has(s, 'core.settings.view') },
   { value: 'role-management', label: 'Role management', icon: 'users', to: '/settings/role-management', shown: (s) => has(s, 'core.users.view') },
   { value: 'logs', label: 'Logs', icon: 'list', to: '/settings/logs', shown: (s) => has(s, 'core.audit_log.view') },
@@ -40,16 +41,30 @@ export function NoAccess() {
 }
 
 /** The frame every settings screen shares: header, section navigation, and the body (or the no-access state). */
-export function SettingsPage({ section, actions, children }: { section: string; actions?: ReactNode; children: ReactNode }) {
+export function SettingsPage({
+  section,
+  actions,
+  children,
+  trail,
+}: {
+  section: string;
+  actions?: ReactNode;
+  children: ReactNode;
+  /** A page below the section (Add data source › File server): its title, after the section's crumb. */
+  trail?: string;
+}) {
   const session = useCurrentSession();
   const items = visibleSettings(session);
   const current = SETTINGS_ITEMS.find((i) => i.value === section)!;
   const allowed = items.some((i) => i.value === section);
   const navItems: SectionNavItem[] = items.map((i) => ({ value: i.value, label: i.label, icon: i.icon, to: i.to }));
+  const crumbs = trail
+    ? [{ label: 'Home', to: '/' }, { label: 'Settings', to: '/settings' }, { label: current.label, to: current.to }, { label: trail }]
+    : [{ label: 'Home', to: '/' }, { label: 'Settings', to: '/settings' }, { label: current.label }];
 
   return (
     <div className="sub">
-      <PageHeader crumbs={[{ label: 'Home', to: '/' }, { label: 'Settings', to: '/settings' }, { label: current.label }]} title={current.label} actions={allowed ? actions : undefined} />
+      <PageHeader crumbs={crumbs} title={trail ?? current.label} actions={allowed ? actions : undefined} />
       <div className="settings">
         {navItems.length > 0 && <SectionNav title="Categories" ariaLabel="Settings sections" selectLabel="Settings section" value={section} items={navItems} />}
         <section className="settings__body" aria-label={current.label}>

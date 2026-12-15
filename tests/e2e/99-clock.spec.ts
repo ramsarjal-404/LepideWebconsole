@@ -3,7 +3,7 @@ import { adminEmail, adminPassword } from './setup';
 import { expectAccessible, signInAdmin } from './helpers';
 
 /**
- * Cases that move the server's clock with the Testing hook (core.md §9.14), and Home's keyboard and width cases. This file runs last:
+ * Cases that move the server's clock with the Testing hook (core.md §9.14), and Home's keyboard and width cases. This file runs last (99-, D-M4-27):
  * once the clock has moved, codes worked out from the real time no longer match the server's.
  */
 test.describe.configure({ mode: 'serial' });

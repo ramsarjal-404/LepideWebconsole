@@ -85,6 +85,7 @@ public sealed class CoreModule : IModule
         Collection.FileAuditing.FileAuditingEndpoints.Map(api);
         Notifications.NotificationsEndpoints.Map(api);
         Graph.GraphEndpoints.Map(api);
+        Collection.IdentitiesEndpoints.Map(api);
     }
 
     public void MapCollectorEndpoints(IEndpointRouteBuilder collector) => Collection.CollectorProtocolEndpoints.Map(collector);

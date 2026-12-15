@@ -347,7 +347,7 @@ public sealed class FileAuditingTests : IClassFixture<ServerFixture>
         var group = await admin.JsonAsync(HttpMethod.Get, $"/api/v1/file-audit-user-groups/{id}");
         Assert.Equal(3, group.GetProperty("members").GetArrayLength());
         var member = group.GetProperty("members").EnumerateArray().First();
-        Assert.Equal("user", member.GetProperty("userType").GetString());
+        Assert.Equal("domain_user", member.GetProperty("userType").GetString());
         Assert.False(string.IsNullOrEmpty(member.GetProperty("origin").GetString()));
         Assert.Empty(group.GetProperty("usedByRules").EnumerateArray());
 

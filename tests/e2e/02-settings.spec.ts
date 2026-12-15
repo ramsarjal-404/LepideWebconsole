@@ -18,7 +18,10 @@ test.afterAll(async () => {
 });
 
 test('Settings opens its first section; TC-SETTINGS-GENERAL-01 organisation name and time zone are saved and audited', async () => {
+  // core.md §8.3: Settings opens the first section the user can see, which is Add data source (item 1) from M4.
   await page.getByRole('link', { name: 'Settings' }).click();
+  await expect(page).toHaveURL(/\/settings\/add-data-source$/);
+  await page.getByRole('link', { name: 'General settings' }).click();
   await expect(page).toHaveURL(/\/settings\/general$/);
   await expect(page.getByRole('heading', { name: 'General settings' })).toBeVisible();
   await expectAccessible(page, '/settings/general');
