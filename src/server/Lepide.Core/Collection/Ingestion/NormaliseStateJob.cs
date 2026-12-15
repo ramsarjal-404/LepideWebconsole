@@ -12,8 +12,8 @@ namespace Lepide.Core.Collection.Ingestion;
 /// for it. A record that fails its schema, or a batch that fails three times (1, 5, 15 minutes), makes the batch <c>rejected</c> with its
 /// payload kept, and raises <c>ingestion_failed</c>; state can always be read again from the source.
 /// </summary>
-public sealed class NormaliseStateJob(TenantSession session, SourceHealth health, IdentityResolver identities, ScanRuns scans, TimeProvider time,
-    ILogger<NormaliseStateJob> logger) : IngestionLane(session, health, time, logger)
+public sealed class NormaliseStateJob(TenantSession session, SourceHealth health, IdentityResolver identities, ScanRuns scans, Graph.BroadClasses broadClasses,
+    TimeProvider time, ILogger<NormaliseStateJob> logger) : IngestionLane(session, health, time, logger)
 {
     /// <summary>The streams this lane processes, in priority order.</summary>
     public static readonly string[] Streams = ["identities", "resources", "memberships", "permissions"];
@@ -92,6 +92,7 @@ public sealed class NormaliseStateJob(TenantSession session, SourceHealth health
         }
 
         await Closure.RebuildAsync(Session, context.ChangedGroups, ct);
+        await GraphAsync(context, ct);
         await Session.ExecuteAsync("update core.ingestion_batches set status = 'processed', processed_at = $2, error = null where batch_id = $1", ct,
             batch.BatchId, now);
         await Session.ExecuteAsync("delete from core.ingestion_batch_payloads where batch_id = $1", ct, batch.BatchId);
@@ -139,12 +140,51 @@ public sealed class NormaliseStateJob(TenantSession session, SourceHealth health
 
         public HashSet<Guid> ChangedGroups { get; } = [];
 
+        /// <summary>Identities whose broad class may have changed: upserted ones and both ends of a changed membership.</summary>
+        public HashSet<Guid> ChangedMembers { get; } = [];
+
+        /// <summary>Resources whose entries or root changed, and resources moved to another parent.</summary>
+        public HashSet<Guid> ChangedPermissions { get; } = [];
+
+        public HashSet<Guid> Moved { get; } = [];
+
+        public short Priority => Batch.ScanRunId is null ? Graph.EffectiveAccessQueue.Change : Graph.EffectiveAccessQueue.Scan;
+
         public int Changed { get; set; }
     }
 
     private sealed class StateRecordInvalidException(int ordinal) : Exception($"State record {ordinal} is invalid.")
     {
         public int Ordinal { get; } = ordinal;
+    }
+
+    /// <summary>
+    /// Keeps effective access current (§9.14.5): broad classes for the identities the batch touched, then the roots to recompute. A member
+    /// of a changed membership that is itself a group takes its own members with it.
+    /// </summary>
+    private async Task GraphAsync(StateContext c, CancellationToken ct)
+    {
+        var now = c.Now;
+        if (c.ChangedMembers.Count > 0 || c.ChangedGroups.Count > 0)
+        {
+            var members = c.ChangedMembers.ToHashSet();
+            if (members.Count > 0)
+            {
+                await using var command = await Session.CommandAsync("select member_id from core.nested_membership where group_id = any($1::uuid[])", ct, members.ToArray());
+                await using var reader = await command.ExecuteReaderAsync(ct);
+                while (await reader.ReadAsync(ct))
+                {
+                    members.Add(reader.GetGuid(0));
+                }
+            }
+
+            var created = await broadClasses.RefreshAsync(members, c.ChangedGroups, now, ct);
+            await Graph.EffectiveAccessQueue.EnqueueRootsNamingAsync(Session, [.. created], Graph.EffectiveAccessQueue.Change, now, ct);
+            await Graph.EffectiveAccessQueue.EnqueueRootsNamingAsync(Session, c.ChangedGroups, Graph.EffectiveAccessQueue.Change, now, ct);
+        }
+
+        await Graph.EffectiveAccessQueue.EnqueueWithRootsBelowAsync(Session, c.ChangedPermissions, c.Priority, now, ct);
+        await Graph.EffectiveAccessQueue.EnqueueWithRootsBelowAsync(Session, c.Moved, Graph.EffectiveAccessQueue.Change, now, ct, sharesOnly: false);
     }
 
     // ----- identities -----
@@ -185,6 +225,13 @@ public sealed class NormaliseStateJob(TenantSession session, SourceHealth health
         }
 
         await Closure.RemoveIdentitiesAsync(Session, gone, c.Now, ct);
+
+        // A deleted identity's rows are removed, not recomputed (§9.14.5).
+        if (gone.Count > 0)
+        {
+            await Session.ExecuteAsync("delete from core.effective_access where identity_id = any($1::uuid[])", ct, gone.ToArray());
+        }
+
         return null;
     }
 
@@ -196,6 +243,13 @@ public sealed class NormaliseStateJob(TenantSession session, SourceHealth health
         // A domain's Domain Users (RID 513) is a broad principal of the directory (§9.7.3 step 4). A machine's local group with RID 513 ("None")
         // is not: it names one server's local users.
         var local = attributes["local"] is JsonValue l && l.TryGetValue<bool>(out var isLocal) && isLocal;
+
+        // Each server's BUILTIN\Users is a broad principal like Everyone (§9.14.4 step 3).
+        if (r.Sid is { } broadSid && IdentityResolver.BroadSids.Contains(broadSid))
+        {
+            attributes["broad"] = true;
+        }
+
         if (!local && kind == "group" && r.Sid is { } sid513 && sid513.StartsWith("S-1-5-21-", StringComparison.OrdinalIgnoreCase) && sid513.EndsWith("-513", StringComparison.Ordinal))
         {
             kind = "well_known";
@@ -240,6 +294,7 @@ public sealed class NormaliseStateJob(TenantSession session, SourceHealth health
                 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14, $14, $15)
                 """, ct, [.. values, id]);
             c.Changed++;
+            c.ChangedMembers.Add(id);
             if (c.Publish)
             {
                 Session.Publish("core.identity.created.v1", new { identityId = id, dataSourceId = c.SourceId, kind, changed = Array.Empty<string>() }, "identity", id.ToString());
@@ -253,9 +308,11 @@ public sealed class NormaliseStateJob(TenantSession session, SourceHealth health
             """
             update core.identities set data_source_id = $1, source_key = $2, kind = $3, sid = $4, name = $5, display_name = $6, upn = $7, email = $8,
                 distinguished_name = $9, enabled = $10, last_logon_at = greatest(last_logon_at, $11), password_last_set_at = $12,
-                attributes = $13::jsonb, last_seen_at = greatest(last_seen_at, $14), deleted_at = null
+                attributes = $13::jsonb || case when attributes ? 'broadByThreshold' then '{"broad": true, "broadByThreshold": true}'::jsonb else '{}'::jsonb end,
+                last_seen_at = greatest(last_seen_at, $14), deleted_at = null
             where id = $15
             """, ct, [.. values, existing.Id]);
+        c.ChangedMembers.Add(existing.Id);
         if (changed.Count > 0)
         {
             c.Changed++;
@@ -336,6 +393,7 @@ public sealed class NormaliseStateJob(TenantSession session, SourceHealth health
                 : await Session.ScalarAsync<Guid?>("select id from core.resources where data_source_id = $1 and source_key = $2", ct, c.SourceId, r.ParentKey);
             var owner = string.IsNullOrEmpty(r.OwnerSid) ? null : await identities.ResolveAsync(c.SourceId, null, r.OwnerSid, seen, ct);
             var oldPath = await Session.ScalarAsync<string>("select path from core.resources where data_source_id = $1 and source_key = $2", ct, c.SourceId, r.SourceKey);
+            var oldParent = await Session.ScalarAsync<Guid?>("select parent_id from core.resources where data_source_id = $1 and source_key = $2", ct, c.SourceId, r.SourceKey);
             var id = Guid.CreateVersion7();
             await Session.ExecuteAsync(
                 """
@@ -355,6 +413,13 @@ public sealed class NormaliseStateJob(TenantSession session, SourceHealth health
                 where p.data_source_id = $1 and p.source_key = $2 and c.data_source_id = $1 and c.parent_id is null
                   and c.attributes ->> 'parentKey' = $2
                 """, ct, c.SourceId, r.SourceKey);
+
+            // Moved to another parent: its root and the roots beneath it are recomputed (§9.14.5).
+            if (oldPath is not null && parent is not null && oldParent != parent
+                && await Session.ScalarAsync<Guid?>("select id from core.resources where data_source_id = $1 and source_key = $2", ct, c.SourceId, r.SourceKey) is { } moved)
+            {
+                c.Moved.Add(moved);
+            }
 
             // A moved or renamed container: the source does not report its descendants, so their paths are recomputed from it (§9.7.3 step 3).
             if (oldPath is not null && !string.Equals(oldPath, r.Path, StringComparison.Ordinal))
@@ -458,6 +523,7 @@ public sealed class NormaliseStateJob(TenantSession session, SourceHealth health
 
                 await Session.ExecuteAsync("update core.edges set valid_to = $2 where id = $1", ct, edge.Id, seen);
                 c.Changed++;
+                c.ChangedPermissions.Add(resourceId);
                 PublishPermission(c, "removed", edge.Trustee, resourceId, JsonNode.Parse(edge.Properties)!.AsObject(), seen);
             }
 
@@ -472,6 +538,7 @@ public sealed class NormaliseStateJob(TenantSession session, SourceHealth health
                 if (inserted > 0)
                 {
                     c.Changed++;
+                    c.ChangedPermissions.Add(resourceId);
                     PublishPermission(c, "added", trustee, resourceId, properties, seen);
                 }
             }
@@ -546,6 +613,9 @@ public sealed class NormaliseStateJob(TenantSession session, SourceHealth health
         {
             return;
         }
+
+        // A resource that becomes a root gets rows; one that stops being one loses them.
+        c.ChangedPermissions.Add(resourceId);
 
         await Session.ExecuteAsync("update core.resources set permission_root_id = $2 where id = $1", ct, resourceId, newRoot);
 
@@ -670,6 +740,7 @@ public sealed class NormaliseStateJob(TenantSession session, SourceHealth health
 
         c.Changed++;
         c.ChangedGroups.Add(group);
+        c.ChangedMembers.Add(member);
         PublishMembership(c, "added", member, group, properties, at);
     }
 
@@ -685,6 +756,7 @@ public sealed class NormaliseStateJob(TenantSession session, SourceHealth health
 
         c.Changed++;
         c.ChangedGroups.Add(group);
+        c.ChangedMembers.Add(member);
         PublishMembership(c, "removed", member, group, JsonNode.Parse(properties)!.AsObject(), at);
     }
 

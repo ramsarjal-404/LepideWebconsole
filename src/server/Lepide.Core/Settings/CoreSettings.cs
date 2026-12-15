@@ -29,6 +29,7 @@ public static class CoreSettings
     public const string LogonIncludeComputerAccounts = "core.collection.logon.include_computer_accounts";
     public const string MaxStagedBatches = "core.ingestion.max_staged_batches";
     public const string GraphEdgeHistoryMonths = "core.graph.edge_history_months";
+    public const string GraphBroadGroupMemberThreshold = "core.graph.broad_group_member_threshold";
     public const string NotificationsRepeatHours = "core.notifications.repeat_hours";
     public const string NotificationsDigestTime = "core.notifications.digest_time";
     public const string IpAllowList = "core.security.ip_allow_list";
@@ -106,6 +107,7 @@ public static class CoreSettings
         new(LogonIncludeComputerAccounts, () => N(false), Boolean, CorePermissions.DataSourcesManage),
         new(MaxStagedBatches, () => N(2_000), WholeNumber(100, 100_000), CorePermissions.DataSourcesManage),
         new(GraphEdgeHistoryMonths, () => N(12), WholeNumber(1, 84), CorePermissions.SettingsManage),
+        new(GraphBroadGroupMemberThreshold, () => N(1_000), WholeNumber(100, 1_000_000), CorePermissions.SettingsManage),
         new(NotificationsRepeatHours, () => N(24), WholeNumber(1, 168), CorePermissions.NotificationsManage),
         new(NotificationsDigestTime, () => N("08:00"), n => Text(n, 5, 5), CorePermissions.NotificationsManage),
         new(SkipEmptySubscriptions, () => N(true), Boolean, CorePermissions.SettingsManage),

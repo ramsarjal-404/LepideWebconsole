@@ -191,8 +191,20 @@ public sealed class ScanRuns(TenantSession session, SourceHealth health, TimePro
             return gone.Count;
         }
 
-        return await session.ExecuteAsync(
-            "update core.resources set deleted_at = $3 where data_source_id = $1 and deleted_at is null and last_seen_at < $2", ct, sourceId, startedAt, now);
+        // A deleted root loses its rows when its turn in the queue comes.
+        var deletedResources = new List<Guid>();
+        await using (var command = await session.CommandAsync(
+            "update core.resources set deleted_at = $3 where data_source_id = $1 and deleted_at is null and last_seen_at < $2 returning id", ct, sourceId, startedAt, now))
+        await using (var reader = await command.ExecuteReaderAsync(ct))
+        {
+            while (await reader.ReadAsync(ct))
+            {
+                deletedResources.Add(reader.GetGuid(0));
+            }
+        }
+
+        await Graph.EffectiveAccessQueue.EnqueueAsync(session, deletedResources, Graph.EffectiveAccessQueue.Scan, now, ct);
+        return deletedResources.Count;
     }
 
     /// <summary>
@@ -214,13 +226,29 @@ public sealed class ScanRuns(TenantSession session, SourceHealth health, TimePro
             return -1;
         }
 
-        return unseen == 0
-            ? 0
-            : await session.ExecuteAsync(
-                $"""
-                update core.edges set valid_to = $3 where id in (
-                    select e.id {Edges} and coalesce(r.permissions_seen_at, '-infinity') < $2)
-                """, ct, sourceId, startedAt, time.GetUtcNow());
+        if (unseen == 0)
+        {
+            return 0;
+        }
+
+        var now = time.GetUtcNow();
+        var resources = new HashSet<Guid>();
+        await using (var command = await session.CommandAsync(
+            $"""
+            update core.edges set valid_to = $3 where id in (
+                select e.id {Edges} and coalesce(r.permissions_seen_at, '-infinity') < $2)
+            returning to_id
+            """, ct, sourceId, startedAt, now))
+        await using (var reader = await command.ExecuteReaderAsync(ct))
+        {
+            while (await reader.ReadAsync(ct))
+            {
+                resources.Add(reader.GetGuid(0));
+            }
+        }
+
+        await Graph.EffectiveAccessQueue.EnqueueWithRootsBelowAsync(session, resources, Graph.EffectiveAccessQueue.Scan, now, ct);
+        return (int)unseen;
     }
 
     private async Task FinishAsync(Guid sourceId, Guid runId, string kind, DateTimeOffset startedAt, string status, bool complete, object? error, int deleted,

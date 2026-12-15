@@ -22,6 +22,9 @@ public sealed class CoreModule : IModule
         services.AddScoped<Collection.Ingestion.SourceHealth>();
         services.AddScoped<Collection.Ingestion.IdentityResolver>();
         services.AddScoped<Collection.Ingestion.ScanRuns>();
+        services.AddScoped<Graph.BroadClasses>();
+        services.AddScoped<Graph.EffectiveAccessCalculator>();
+        services.AddScoped<Lepide.Contracts.Platform.IJobHandler, Graph.RefreshEffectiveAccessJob>();
         services.AddScoped<Collection.Commands.CommandSigner>();
         services.AddScoped<Collection.Commands.CollectorCommandQueue>();
         services.AddScoped<Collection.CollectorConfigService>();

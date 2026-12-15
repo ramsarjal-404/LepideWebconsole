@@ -35,6 +35,7 @@ public static class CoreJobTypes
         new("core.notification.deliver", "core.notification.deliver", "* * * * *", "Etc/UTC"),
         new("core.notification.digest", "core.notification.digest", "0 * * * *", "Etc/UTC"),
         new("core.notification.repeat", "core.notification.repeat", "0 * * * *", "Etc/UTC"),
+        new("core.graph.refresh_effective_access", "core.graph.refresh_effective_access", "* * * * *", "Etc/UTC"),
     ];
 }
 
