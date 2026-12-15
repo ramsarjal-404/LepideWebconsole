@@ -269,19 +269,14 @@ public sealed partial class FileActivityMapper(FileActivityOptions options, Shar
     private static bool SameProcess(SecurityRecord a, SecurityRecord b) =>
         a.Field("SubjectLogonId") == b.Field("SubjectLogonId") && a.Field("ProcessId") == b.Field("ProcessId");
 
-    /// <summary>Rule 2: the handle's 4663 records with DELETE, looked up in the log before the 4660 or 4658 with no time cap.</summary>
+    /// <summary>
+    /// Rule 2: the handle's 4663 records with DELETE, looked up in the log before the 4660 or 4658 with no time cap. Windows reuses handle values, so
+    /// only the records since the handle's previous close (4658 or 4660) belong to this opening.
+    /// </summary>
     private static List<SecurityRecord> DeleteRecords(SecurityRecord close, List<SecurityRecord> all)
     {
-        var found = all.Where(r => r.RecordId < close.RecordId && r.EventId == 4663 && SameHandle(r, close) && (Mask(r) & Delete) != 0).ToList();
-        if (found.Count == 0)
-        {
-            return found;
-        }
-
-        // A reused handle value: only the records of the last opening, the run since the previous close of that handle.
-        var previousClose = all.Where(r => r.RecordId < close.RecordId && r.EventId is 4658 or 4660 && SameHandle(r, close) && r.RecordId > 0)
-            .Select(r => r.RecordId).Where(id => id < found[^1].RecordId).DefaultIfEmpty(0).Max();
-        return found.Where(r => r.RecordId > previousClose).ToList();
+        var opened = all.Where(r => r.RecordId < close.RecordId && r.EventId is 4658 or 4660 && SameHandle(r, close)).Select(r => r.RecordId).DefaultIfEmpty(0).Max();
+        return all.Where(r => r.RecordId > opened && r.RecordId < close.RecordId && r.EventId == 4663 && SameHandle(r, close) && (Mask(r) & Delete) != 0).ToList();
     }
 
     /// <summary>Rules 2 and 3 for a 4658: null unless the handle had DELETE access and was not deleted through a 4660.</summary>

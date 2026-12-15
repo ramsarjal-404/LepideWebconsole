@@ -10,7 +10,7 @@ public sealed record ControllerSetting(string Name, string Address, bool Preferr
 
 /// <summary>One started Active Directory source as the configuration describes it. The password lives only in memory (core-collection.md §9.15).</summary>
 public sealed record SourceSettings(Guid Id, string DomainName, string DomainSid, string Account, string Password, IReadOnlyList<ControllerSetting> Controllers,
-    EventMappingOptions Options, string Fingerprint)
+    EventMappingOptions Options, string Fingerprint) : IRunnableSource
 {
     public NetworkCredential Credential => new(Account, Password);
 
@@ -52,9 +52,11 @@ public sealed record SourceSettings(Guid Id, string DomainName, string DomainSid
 
 /// <summary>
 /// Starts a runner for every started source in the configuration, stops the ones no longer there, and restarts one whose connection, controllers,
-/// audit options or credential changed. Runs are independent: one source failing does not touch another.
+/// audit options, policy or credential changed. Active Directory sources and Windows file servers each have their runner. Runs are independent: one
+/// source failing does not touch another.
 /// </summary>
-public sealed class ReaderHost(Func<SourceSettings, CancellationToken, Task> run, Func<JsonObject, string> decrypt)
+public sealed class ReaderHost(Func<SourceSettings, CancellationToken, Task> run, Func<JsonObject, string> decrypt,
+    Func<FileServerSettings, CancellationToken, Task>? runFileServer = null)
 {
     private readonly object _gate = new();
     private readonly Dictionary<Guid, (string Fingerprint, CancellationTokenSource Stop, Task Task)> _running = [];
@@ -72,7 +74,21 @@ public sealed class ReaderHost(Func<SourceSettings, CancellationToken, Task> run
 
     public void Apply(JsonObject config)
     {
-        var wanted = (config["sources"]?.AsArray() ?? []).OfType<JsonObject>().Select(s => SourceSettings.From(s, decrypt)).OfType<SourceSettings>().ToDictionary(s => s.Id);
+        var wanted = new Dictionary<Guid, IRunnableSource>();
+        foreach (var source in (config["sources"]?.AsArray() ?? []).OfType<JsonObject>())
+        {
+            IRunnableSource? settings = SourceSettings.From(source, decrypt);
+            if (settings is null && runFileServer is not null)
+            {
+                settings = FileServerSettings.From(source, decrypt);
+            }
+
+            if (settings is not null)
+            {
+                wanted[settings.Id] = settings;
+            }
+        }
+
         List<(CancellationTokenSource Stop, Task Task)> stopped = [];
         lock (_gate)
         {
@@ -91,7 +107,12 @@ public sealed class ReaderHost(Func<SourceSettings, CancellationToken, Task> run
                 if (!_running.ContainsKey(id))
                 {
                     var stop = new CancellationTokenSource();
-                    _running[id] = (settings.Fingerprint, stop, Task.Run(() => run(settings, stop.Token)));
+                    _running[id] = (settings.Fingerprint, stop, Task.Run(() => settings switch
+                    {
+                        SourceSettings directory => run(directory, stop.Token),
+                        FileServerSettings fileServer => runFileServer!(fileServer, stop.Token),
+                        _ => Task.CompletedTask,
+                    }));
                 }
             }
         }

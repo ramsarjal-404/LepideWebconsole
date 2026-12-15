@@ -30,6 +30,46 @@ public sealed class BatchUploaderTests : IDisposable
     private BatchUploader Uploader() => new(_buffer, _transport, _time, "1.0.0", () => 0.5);
 
     [Fact]
+    public async Task Readers_scans_and_the_uploader_can_use_one_buffer_at_the_same_time_without_losing_a_row()
+    {
+        var source = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        var writers = Enumerable.Range(0, 8).Select(w => Task.Run(() =>
+        {
+            for (var i = 0; i < 50; i++)
+            {
+                if (w % 2 == 0)
+                {
+                    _buffer.AppendRows(source, "events", [$"{{\"w\":{w},\"i\":{i}}}"], "{}", now, ($"k{w}", i.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+                }
+                else
+                {
+                    _buffer.AppendBatches(source, "resources", [$"{{\"w\":{w},\"i\":{i}}}"], "{}", now);
+                    _ = _buffer.GetLocalPosition($"k{w - 1}");
+                }
+            }
+        })).ToList();
+
+        await Task.WhenAll(writers);
+
+        var events = 0;
+        while (_buffer.NextBatch(source, "events", 5000, TimeSpan.Zero, now, true) is { } batch)
+        {
+            events += batch.Records.Count;
+            _buffer.Acknowledge(batch.BatchId);
+        }
+
+        var resources = 0;
+        while (_buffer.NextBatch(source, "resources", 5000, TimeSpan.Zero, now, true) is { } batch)
+        {
+            resources += batch.Records.Count;
+            _buffer.Acknowledge(batch.BatchId);
+        }
+
+        Assert.Equal((200, 200), (events, resources));
+    }
+
+    [Fact]
     public async Task Fewer_than_2000_events_wait_until_the_oldest_is_five_seconds_old()
     {
         AddEvents(10);

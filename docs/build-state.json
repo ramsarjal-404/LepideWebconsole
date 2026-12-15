@@ -189,7 +189,8 @@
       "slicesFinished": [
         "Phase 1 file server data source (server): migration 0011 (file_servers; file_audit_policies, rules, rule user groups, user groups and members, with the built-in \"Audit all\" policy and its \"Temporary and system files\" rule); POST /data-sources and /test-connection for windows_file_server in local mode (stored at once, waiting for the collector) and remote mode (connection test through the existing collector, secret promoted on pass); fileServer object of the source view; Install agent token marks the server enrolling, enrolment assigns it installed, cancelling the token puts it back; PATCH policyId; GET /data-sources/{id}/shares; bulk uninstall_agent; removal revokes the collector installed for the server; collector configuration carries host, mode and account. FileServersTests (19, TC-SETTINGS-ADD-DATA-SOURCE-FILE-SERVER-02, 06, 12, 13)",
         "Phase 2 file auditing configuration (server): permissions core.file_auditing.view (Platform admin, Product admin, Auditor) and .manage (Platform admin); /file-audit-policies, /file-audit-rules (with enable and disable) and /file-audit-user-groups with the screens' validation, built-in protection (409 conflict.built_in), conflict.policy_in_use, conflict.group_in_use, globally unique rule names (migration 0012), the 5,000-user cap and server-built rule summaries; CollectorConfigService compiles each file server's enabled rules into options.filters with user-group SIDs expanded through nested membership, and every rule, policy, group or server-policy change moves the configuration entity tag of the collectors concerned. FileAuditingTests (14, TC-SETTINGS-ADD-DATA-SOURCE-FILE-SERVER-RULES-03, 05, 06, 07, 08, 11, 13 and -USERS-06, 07, 08, 13); TC-CORE-24 recipes for the 12 new changing endpoints",
-        "Phase 3 collector file server connector (core-collection.md §9.9): FileRights and PermissionRoots (§9.9.3 steps 4-6: generic-right mapping, the rights vocabulary, entry keys, Windows inheritance propagation and the permission-root test), ShareTable (§9.9.2 share filter, longest-prefix UNC mapping, share resources, administrative paths), StructureScanner (breadth-first walk, folder resources, one permissions record per folder, reparse points not followed, unreadable folders listed), LocalAccounts (§9.9.4), FileAuditFilter (§9.10 compiled include/exclude rules, wildcard paths, file types, operations, processes, users), FileActivityMapper (§9.9.5 rules 1-5: grouping by logon, handle, object and access class, delete through 4660, rename and move through 4658, create through the parent's add record, temporary-file saves, 4670 permission and owner changes with re-reads, 5140 source IP, fixed drops and policy drops counted, failed requests as failure events, dedupe keys) and FileServerConnectionTest with NativeAuditing (§9.9.6 seven checks with the specification's messages, §9.9.7). Collector commands: connection_test dispatches windows_file_server (local mode reads no credential; remote mode reads it once), list_shares. WindowsFileServerEnvironment (DNS, TCP, WNetAddConnection2, NetServerGetInfo, NetGetJoinInformation, remote registry, service list, event-log service, NetShareEnum, AuditQuerySystemPolicy, SACL read with SeSecurityPrivilege) is lab-verified only. SecurityRecordReader keeps System/Keywords as %Keywords. Unit tests: 71 connector tests (AclTests, ShareAndScanTests, FileAuditFilterTests, FileActivityMapperTests, FileServerConnectionTestTests) and 6 command tests, red first (compile failure on the missing types), then green."
+        "Phase 3 collector file server connector (core-collection.md §9.9): FileRights and PermissionRoots (§9.9.3 steps 4-6: generic-right mapping, the rights vocabulary, entry keys, Windows inheritance propagation and the permission-root test), ShareTable (§9.9.2 share filter, longest-prefix UNC mapping, share resources, administrative paths), StructureScanner (breadth-first walk, folder resources, one permissions record per folder, reparse points not followed, unreadable folders listed), LocalAccounts (§9.9.4), FileAuditFilter (§9.10 compiled include/exclude rules, wildcard paths, file types, operations, processes, users), FileActivityMapper (§9.9.5 rules 1-5: grouping by logon, handle, object and access class, delete through 4660, rename and move through 4658, create through the parent's add record, temporary-file saves, 4670 permission and owner changes with re-reads, 5140 source IP, fixed drops and policy drops counted, failed requests as failure events, dedupe keys) and FileServerConnectionTest with NativeAuditing (§9.9.6 seven checks with the specification's messages, §9.9.7). Collector commands: connection_test dispatches windows_file_server (local mode reads no credential; remote mode reads it once), list_shares. WindowsFileServerEnvironment (DNS, TCP, WNetAddConnection2, NetServerGetInfo, NetGetJoinInformation, remote registry, service list, event-log service, NetShareEnum, AuditQuerySystemPolicy, SACL read with SeSecurityPrivilege) is lab-verified only. SecurityRecordReader keeps System/Keywords as %Keywords. Unit tests: 71 connector tests (AclTests, ShareAndScanTests, FileAuditFilterTests, FileActivityMapperTests, FileServerConnectionTestTests) and 6 command tests, red first (compile failure on the missing types), then green.",
+        "Phase 3b collector file-server runner: FileServerSettings (local mode needs no account; remote mode opens its credential; the compiled policy is in the fingerprint), ReaderHost runs file servers beside Active Directory sources, FileActivityReader (2,000 records a read until drained, 2-second wait only after an empty read, minutes built once the log passes them by 5 seconds, the look-backs of rules 1 to 5 asked of the log by handle, logon and path, the 4670 re-read, the first start kept at once, positions with the rows), FileServerScanner (shares, folders, folder and share permissions, local accounts in one scan run between scan markers, unreadable folders listed), PermissionRereader (§9.9.3 step 8), FileServerSourceRunner (baseline, Scan now, weekly reconcile, share table refreshed by each scan), FileServerCounters and CollectorReport (capabilities and per-source 24-hour counts in the heartbeat). Windows side, lab-verified only: WindowsFileServerConnection (IPC$ with the source's account in remote mode), EventLogFileSource (XPath look-backs), WindowsFileServerHost (NetShareGetInfo 502 share permissions, backup-semantics folder IDs, AclReader from the raw descriptor, NetUserEnum, NetLocalGroupEnum, NetLocalGroupGetMembers). Tests: FileServerRunnerTests (12), SessionTests heartbeat test, two defect tests (M4-D1, M4-D2), each red first."
       ],
       "decisionsSoFar": [
         "D-M4-01 M4 (file server connector and screens) is built before M3 on the user's instruction, against the build-order rule that nothing in a later milestone starts while an earlier exit test fails. M2 cannot close until the lab exists and M3 has not started. GT-02 needs activity that can be filtered, which M3 reporting provides; M4 provides a minimal filtered activity list until then. Reversal cost low: no M4 code depends on M3.",
@@ -201,7 +202,10 @@
         "D-M4-07 A file activity event with no 5140 for its logon in the 10 hours before carries fromIp null and is not marked incomplete: local access on the server has no share logon.",
         "D-M4-08 Write records on a folder give no event of their own; they are the evidence rule 4 uses for a create beneath it, and a new folder is reported once as a create.",
         "D-M4-09 Lepide.Collector.FileServer references Lepide.Collector.ActiveDirectory for SecurityRecord and its reader, so both connectors parse the Security log the same way.",
-        "D-M4-10 The list_shares command carries host beside dataSourceId; the collector lists with its own service identity, so it serves local-mode servers until the file-server runner holds the source's credential."
+        "D-M4-10 The list_shares command carries host beside dataSourceId; the collector lists with its own service identity, so it serves local-mode servers until the file-server runner holds the source's credential.",
+        "D-M4-11 Whether a path is a folder is asked of the file system when its minute is built, once per path per minute; a path already gone counts as a file. A deleted folder's delete event therefore carries target kind file until the lab fixtures (A-14) show otherwise.",
+        "D-M4-12 Every collector reports windows_file_server and windows_file_server.local with active_directory: any collector can audit the shares of the machine it runs on.",
+        "D-M4-13 A path holding an apostrophe cannot be written in an XPath literal; it is left out of the rule-4 look-up, so a write to such a new file is reported as modify rather than create."
       ],
       "openItems": [
         "bulk update_agent still answers 422 \"not available yet\": it needs collector self-update from a signed package (core-collection.md 9.6), not built",
@@ -209,19 +213,19 @@
         "the connection test that runs when a local-mode collector enrols (9.9.6 last line) is not built; the collector side of connection_test for windows_file_server comes with the connector (phase 3)",
         "GET /data-sources/summary keeps windows_file_server available=false until the connector exists (phase 3)",
         "General tab collector settings (core.collectors.settings: bufferLimitGb, autoUpdate; TC-GENERAL-06, 07) are not built; the configuration still sends the 10 GB default and autoUpdate false",
-        "File-server source runner (phase 3b): ReaderHost parses Active Directory sources only; the activity reader (minute building over the Security log with the read-ahead), the structure and permission scan, the 4670 re-read, local accounts and the share permissions records (source share) are built and tested as functions but not yet run by the collector service.",
-        "Lab fixtures for the file server (A-14, TC-COLL-12): WindowsFileServerEnvironment, NetShareEnum, AclReader and the Security log reads are verified only in the lab (Hyper-V lab, M2 lab item)."
+        "Lab fixtures for the file server (A-14, TC-COLL-12): WindowsFileServerEnvironment, NetShareEnum, AclReader and the Security log reads are verified only in the lab (Hyper-V lab, M2 lab item).",
+        "Moved and renamed folders are not yet sent as resources records when their event is processed (§9.9.3 step 8 second sentence); the weekly reconcile and Scan now bring them up to date."
       ]
     }
   },
   "lastGate": {
-    "at": "2026-12-14",
-    "commit": "M4 phase 3 collector file server connector",
+    "at": "2026-12-15",
+    "commit": "M4 phase 3b collector file server runner",
     "stages": {
       "restore": "passed",
       "lint": "passed",
       "build": "passed",
-      "unit": "332 passed",
+      "unit": "346 passed",
       "architecture": "30 passed",
       "integration": "225 passed",
       "contract": "1 passed",
@@ -423,6 +427,20 @@
       "summary": "The host lookup cache kept every Host header seen, including made-up ones, without limit",
       "fixedIn": "M1 review",
       "evidence": "SignInHardeningTests before the fix: M1_R5 failed (1501 hosts cached after 1500 made-up hosts); after: at most TenantRegistry.MaxCachedHosts (1000), known hosts always kept"
+    },
+    {
+      "id": "M4-D1",
+      "severity": 2,
+      "summary": "The collector's stream buffer shared one SQLite connection between threads without a lock; the uploader, the readers and a scan writing at the same time could fail a write and lose the rows of that call",
+      "fixedIn": "M4 phase 3b",
+      "evidence": "BatchUploaderTests.Readers_scans_and_the_uploader_can_use_one_buffer_at_the_same_time_without_losing_a_row before the fix: failed in 3 of 3 runs (SqliteException: SQL logic error); after: passed in 3 of 3 runs, 200 event rows and 200 resource rows from 8 parallel writers"
+    },
+    {
+      "id": "M4-D2",
+      "severity": 2,
+      "summary": "The file activity mapper paired a close on a reused handle value with the DELETE access of an earlier opening of the same value, reporting a rename that did not happen",
+      "fixedIn": "M4 phase 3b",
+      "evidence": "FileActivityMapperTests.A_reused_handle_value_is_not_paired_with_the_delete_access_of_an_earlier_opening before the fix: failed (events [rename, read], expected [read]); after: passed. Only DELETE records since the handle's previous 4658 or 4660 belong to the opening"
     }
   ],
   "observations": [

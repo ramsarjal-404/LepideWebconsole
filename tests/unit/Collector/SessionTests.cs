@@ -14,7 +14,8 @@ public sealed class SessionTests
 {
     private static readonly Guid Source = Guid.NewGuid();
 
-    private static (CollectorSession Session, FakeServer Server, List<CollectorIdentity> Identities) Make(IReadOnlyList<(StreamBuffer, BatchUploader)>? lanes = null)
+    private static (CollectorSession Session, FakeServer Server, List<CollectorIdentity> Identities) Make(IReadOnlyList<(StreamBuffer, BatchUploader)>? lanes = null,
+        CollectorReport? report = null)
     {
         var server = new FakeServer();
         var http = new HttpClient(server) { BaseAddress = new Uri("https://server.example.test/collector/v1/") };
@@ -24,7 +25,7 @@ public sealed class SessionTests
         {
             identities.Add(identity);
             return new CommandDispatcher(identity, new InMemoryCompletedCommands(), [], new EmptyActionAllowList(), TimeProvider.System);
-        }, "1.0.0", lanes);
+        }, "1.0.0", lanes, report: report);
         return (session, server, identities);
     }
 
@@ -41,6 +42,30 @@ public sealed class SessionTests
         Assert.Equal("1.0.0", sent["version"]!.GetValue<string>());
         Assert.Null(sent["configEtag"]);
         Assert.False(sent["tamperSuspected"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task The_heartbeat_reports_the_collector_s_capabilities_and_each_running_file_server_s_counts()
+    {
+        var counters = new Lepide.Collector.Readers.FileServerCounters();
+        counters.Add(DateTimeOffset.UtcNow, 120, 30, 4);
+        var report = new CollectorReport(["active_directory", "windows_file_server", "windows_file_server.local"]);
+        report.Track(Source, counters);
+        var (session, server, _) = Make(report: report);
+        server.HeartbeatReply = new JsonObject { ["commandsWaiting"] = 0 };
+
+        await session.HeartbeatAsync(CancellationToken.None);
+
+        var sent = JsonNode.Parse(server.Bodies["/collector/v1/heartbeat"])!;
+        Assert.Equal(["active_directory", "windows_file_server", "windows_file_server.local"], sent["capabilities"]!.AsArray().Select(c => c!.GetValue<string>()));
+        var source = sent["sources"]![0]!;
+        Assert.Equal(Source.ToString(), source["dataSourceId"]!.GetValue<string>());
+        Assert.Equal("collecting", source["state"]!.GetValue<string>());
+        Assert.Equal((120L, 30L, 4L), (source["read24h"]!.GetValue<long>(), source["droppedFixed24h"]!.GetValue<long>(), source["droppedByPolicy24h"]!.GetValue<long>()));
+
+        report.Untrack(Source);
+        await session.HeartbeatAsync(CancellationToken.None);
+        Assert.Empty(JsonNode.Parse(server.Bodies["/collector/v1/heartbeat"])!["sources"]!.AsArray());
     }
 
     [Fact]

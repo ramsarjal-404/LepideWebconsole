@@ -30,7 +30,7 @@ public sealed class EnrolmentClient(Func<CollectorSettings, HttpClient> clientFo
             ["machine"] = machine,
             ["version"] = version,
             ["osVersion"] = osVersion,
-            ["capabilities"] = new JsonArray("active_directory"),
+            ["capabilities"] = new JsonArray(CollectorReport.Default.Select(c => (JsonNode)c).ToArray()),
             ["serviceAccount"] = serviceAccount,
         };
 

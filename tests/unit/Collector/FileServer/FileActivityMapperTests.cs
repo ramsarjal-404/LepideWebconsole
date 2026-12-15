@@ -176,6 +176,21 @@ public sealed class FileActivityMapperTests
     }
 
     [Fact]
+    public void A_reused_handle_value_is_not_paired_with_the_delete_access_of_an_earlier_opening()
+    {
+        // Hours ago the handle value 0x8f4 was opened with DELETE and closed (a rename that was reported then). Now the same value is reused for a read.
+        var log = new List<SecurityRecord>
+        {
+            Access(-7200, @"D:\Shares\Finance\old.docx", "0x10000"), Access(-7199, @"D:\Shares\Finance\older.docx", "0x80"), Closed(-7198),
+            Access(10, @"D:\Shares\Finance\may.xlsx", "0x1"), Closed(12),
+        };
+
+        var result = Mapper().Map(log, M);
+
+        Assert.Equal(["read"], result.Events.Select(e => e["operation"]!.GetValue<string>()));
+    }
+
+    [Fact]
     public void A_save_through_a_temporary_file_is_one_modify_of_the_document_and_the_move_aside_is_not_reported()
     {
         var filter = FileAuditFilter.From(new JsonObject

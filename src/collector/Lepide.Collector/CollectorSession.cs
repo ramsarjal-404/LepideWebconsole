@@ -13,7 +13,7 @@ namespace Lepide.Collector;
 /// loop. The dispatcher is rebuilt whenever the configuration changes, because it holds the command keys and the sources assigned to this collector.
 /// </summary>
 public sealed class CollectorSession(CollectorSettings settings, HttpClient http, HttpCollectorServer server, Func<CollectorIdentity, CommandDispatcher> dispatcherFor, string version,
-    IReadOnlyList<(StreamBuffer Buffer, BatchUploader Uploader)>? lanes = null, Action<JsonObject>? onConfig = null)
+    IReadOnlyList<(StreamBuffer Buffer, BatchUploader Uploader)>? lanes = null, Action<JsonObject>? onConfig = null, CollectorReport? report = null)
 {
     private CommandDispatcher _dispatcher = dispatcherFor(CollectorIdentityLoader.FromSettings(settings));
 
@@ -27,8 +27,10 @@ public sealed class CollectorSession(CollectorSettings settings, HttpClient http
     {
         var body = new JsonObject
         {
-            ["version"] = version, ["capabilities"] = new JsonArray("active_directory"), ["bufferBytes"] = lanes?.Sum(l => l.Buffer.SizeBytes) ?? 0, ["bufferLimitBytes"] = 0,
-            ["configEtag"] = ConfigEtag, ["tamperSuspected"] = false, ["sources"] = new JsonArray(),
+            ["version"] = version,
+            ["capabilities"] = new JsonArray((report?.Capabilities ?? ["active_directory"]).Select(c => (JsonNode)c).ToArray()),
+            ["bufferBytes"] = lanes?.Sum(l => l.Buffer.SizeBytes) ?? 0, ["bufferLimitBytes"] = 0,
+            ["configEtag"] = ConfigEtag, ["tamperSuspected"] = false, ["sources"] = report?.Sources(DateTimeOffset.UtcNow) ?? new JsonArray(),
         };
         using var response = await http.PostAsJsonAsync("heartbeat", body, ct);
         response.EnsureSuccessStatusCode();

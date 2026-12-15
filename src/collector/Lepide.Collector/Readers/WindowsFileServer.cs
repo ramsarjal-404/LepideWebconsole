@@ -164,7 +164,10 @@ public sealed partial class WindowsFileServerEnvironment : IFileServerEnvironmen
         }
     }, ct);
 
-    public Task<IReadOnlyList<ShareInfo>?> ListSharesAsync(string host, CancellationToken ct) => Task.Run<IReadOnlyList<ShareInfo>?>(() =>
+    public Task<IReadOnlyList<ShareInfo>?> ListSharesAsync(string host, CancellationToken ct) => Task.Run(() => EnumerateShares(host), ct);
+
+    /// <summary><c>NetShareEnum</c> level 502 (§9.9.2); null when access is denied.</summary>
+    internal static IReadOnlyList<ShareInfo>? EnumerateShares(string host)
     {
         var shares = new List<ShareInfo>();
         var resume = 0;
@@ -194,7 +197,7 @@ public sealed partial class WindowsFileServerEnvironment : IFileServerEnvironmen
         while (status == 234);
 
         return shares;
-    }, ct);
+    }
 
     private static string Reach(string host, string localPath) => IsLocal(host) ? localPath : ShareTable.AdministrativePath(host, localPath);
 
@@ -332,7 +335,7 @@ public sealed partial class WindowsFileServerEnvironment : IFileServerEnvironmen
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct ShareInfo502
+    internal struct ShareInfo502
     {
         public string? Name;
         public uint Type;
@@ -372,21 +375,22 @@ public sealed partial class WindowsFileServerEnvironment : IFileServerEnvironmen
     private static partial void AuditFree(IntPtr buffer);
 
     /// <summary>Enables a privilege the process holds (LocalSystem holds SeSecurityPrivilege) for the life of the value, which reading a SACL needs.</summary>
-    private sealed partial class Privilege : IDisposable
+    internal sealed partial class Privilege : IDisposable
     {
         private readonly IntPtr _token;
         private readonly bool _enabled;
+        private readonly string _name;
 
-        private Privilege(IntPtr token, bool enabled) => (_token, _enabled) = (token, enabled);
+        private Privilege(IntPtr token, bool enabled, string name) => (_token, _enabled, _name) = (token, enabled, name);
 
         public static Privilege Enable(string name)
         {
             if (!OpenProcessToken(GetCurrentProcess(), 0x20 | 0x8, out var token))
             {
-                return new Privilege(IntPtr.Zero, false);
+                return new Privilege(IntPtr.Zero, false, name);
             }
 
-            return new Privilege(token, LookupPrivilegeValue(null, name, out var luid) && Adjust(token, luid, 2));
+            return new Privilege(token, LookupPrivilegeValue(null, name, out var luid) && Adjust(token, luid, 2), name);
         }
 
         private static bool Adjust(IntPtr token, long luid, int attributes)
@@ -402,7 +406,7 @@ public sealed partial class WindowsFileServerEnvironment : IFileServerEnvironmen
                 return;
             }
 
-            if (_enabled && LookupPrivilegeValue(null, "SeSecurityPrivilege", out var luid))
+            if (_enabled && LookupPrivilegeValue(null, _name, out var luid))
             {
                 _ = Adjust(_token, luid, 0);
             }
