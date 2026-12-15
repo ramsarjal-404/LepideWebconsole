@@ -8,20 +8,21 @@ namespace Lepide.Core.Collection.Ingestion;
 
 /// <summary>
 /// <c>core.ingestion.normalise_state</c> (core-collection.md §9.7.3, §7): the state lane of one source. Streams in priority order
-/// identities, resources, memberships, then by sequence; within a stream it never passes over a missing sequence, waiting up to 10 minutes
+/// identities, resources, memberships, permissions, then by sequence; within a stream it never passes over a missing sequence, waiting up to 10 minutes
 /// for it. A record that fails its schema, or a batch that fails three times (1, 5, 15 minutes), makes the batch <c>rejected</c> with its
 /// payload kept, and raises <c>ingestion_failed</c>; state can always be read again from the source.
 /// </summary>
 public sealed class NormaliseStateJob(TenantSession session, SourceHealth health, IdentityResolver identities, ScanRuns scans, TimeProvider time,
     ILogger<NormaliseStateJob> logger) : IngestionLane(session, health, time, logger)
 {
-    /// <summary>The streams this lane processes, in priority order. <c>permissions</c> joins with the file-server connector (M3).</summary>
-    public static readonly string[] Streams = ["identities", "resources", "memberships"];
+    /// <summary>The streams this lane processes, in priority order.</summary>
+    public static readonly string[] Streams = ["identities", "resources", "memberships", "permissions"];
 
     public static readonly TimeSpan GapWait = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan[] Retry = [TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15)];
     private static readonly string[] IdentityKinds = ["user", "group", "service_account", "computer", "application", "guest"];
     private static readonly string[] ResourceKinds = ["file", "folder", "share", "site", "library", "mailbox", "team", "channel", "drive", "ou", "gpo", "domain", "container"];
+    private static readonly string[] PermissionSources = ["acl", "share", "link", "role"];
 
     public override string Type => CollectorProtocolEndpoints.NormaliseStateJob;
 
@@ -73,12 +74,14 @@ public sealed class NormaliseStateJob(TenantSession session, SourceHealth health
         }
 
         var publish = !await scans.IsBaselineAsync(batch.ScanRunId, ct);
-        var context = new StateContext(sourceId, batch, publish, now);
+        var kind = await Session.ScalarAsync<string>("select kind from core.data_sources where id = $1", ct, sourceId);
+        var context = new StateContext(sourceId, kind ?? "", batch, publish, now);
         var invalid = batch.Stream switch
         {
             "identities" => await IdentitiesAsync(context, payload, ct),
             "resources" => await ResourcesAsync(context, payload, ct),
             "memberships" => await MembershipsAsync(context, payload, ct),
+            "permissions" => await PermissionsAsync(context, payload, ct),
             _ => (int?)null,
         };
 
@@ -121,9 +124,12 @@ public sealed class NormaliseStateJob(TenantSession session, SourceHealth health
             batch.BatchId, attempts, now + Retry[attempts - 1], detail);
     }
 
-    private sealed class StateContext(Guid sourceId, StagedBatch batch, bool publish, DateTimeOffset now)
+    private sealed class StateContext(Guid sourceId, string sourceKind, StagedBatch batch, bool publish, DateTimeOffset now)
     {
         public Guid SourceId { get; } = sourceId;
+
+        /// <summary>The source's kind: a file server's groups are local, so their memberships carry <c>origin = local</c>.</summary>
+        public string SourceKind { get; } = sourceKind;
 
         public StagedBatch Batch { get; } = batch;
 
@@ -187,20 +193,25 @@ public sealed class NormaliseStateJob(TenantSession session, SourceHealth health
         var attributes = r.Attributes?.DeepClone().AsObject() ?? [];
         var kind = r.Kind!;
 
-        // A domain's Domain Users (RID 513) is a broad principal of the directory (§9.7.3 step 4).
-        if (kind == "group" && r.Sid is { } sid513 && sid513.StartsWith("S-1-5-21-", StringComparison.OrdinalIgnoreCase) && sid513.EndsWith("-513", StringComparison.Ordinal))
+        // A domain's Domain Users (RID 513) is a broad principal of the directory (§9.7.3 step 4). A machine's local group with RID 513 ("None")
+        // is not: it names one server's local users.
+        var local = attributes["local"] is JsonValue l && l.TryGetValue<bool>(out var isLocal) && isLocal;
+        if (!local && kind == "group" && r.Sid is { } sid513 && sid513.StartsWith("S-1-5-21-", StringComparison.OrdinalIgnoreCase) && sid513.EndsWith("-513", StringComparison.Ordinal))
         {
             kind = "well_known";
             attributes["broad"] = true;
         }
 
+        // A SID that is the same on every machine (BUILTIN\Administrators, BUILTIN\Users) names a different group in each server or domain, so
+        // a real row with one never takes over, or replaces, the tenant's one well-known row for it.
+        var takesOver = !string.IsNullOrEmpty(r.Sid) && !IdentityResolver.IsWellKnown(r.Sid);
         var existing = await IdentityRowAsync("data_source_id = $1 and source_key = $2", ct, c.SourceId, r.SourceKey!);
-        if (existing is null && !string.IsNullOrEmpty(r.Sid))
+        if (existing is null && takesOver)
         {
             // Take-over: the placeholder for this SID becomes the real identity, so its ID, its edges and the audit events naming it stay.
             existing = await IdentityRowAsync("sid = $1 and kind in ('unresolved', 'well_known') and data_source_id is null", ct, r.Sid);
         }
-        else if (existing is not null && !string.IsNullOrEmpty(r.Sid))
+        else if (existing is not null && takesOver)
         {
             // A real row and a placeholder both exist: the placeholder's edges move to the real row and the placeholder goes.
             var placeholder = await Session.ScalarAsync<Guid?>(
@@ -324,6 +335,7 @@ public sealed class NormaliseStateJob(TenantSession session, SourceHealth health
                 ? null
                 : await Session.ScalarAsync<Guid?>("select id from core.resources where data_source_id = $1 and source_key = $2", ct, c.SourceId, r.ParentKey);
             var owner = string.IsNullOrEmpty(r.OwnerSid) ? null : await identities.ResolveAsync(c.SourceId, null, r.OwnerSid, seen, ct);
+            var oldPath = await Session.ScalarAsync<string>("select path from core.resources where data_source_id = $1 and source_key = $2", ct, c.SourceId, r.SourceKey);
             var id = Guid.CreateVersion7();
             await Session.ExecuteAsync(
                 """
@@ -343,6 +355,22 @@ public sealed class NormaliseStateJob(TenantSession session, SourceHealth health
                 where p.data_source_id = $1 and p.source_key = $2 and c.data_source_id = $1 and c.parent_id is null
                   and c.attributes ->> 'parentKey' = $2
                 """, ct, c.SourceId, r.SourceKey);
+
+            // A moved or renamed container: the source does not report its descendants, so their paths are recomputed from it (§9.7.3 step 3).
+            if (oldPath is not null && !string.Equals(oldPath, r.Path, StringComparison.Ordinal))
+            {
+                await Session.ExecuteAsync(
+                    """
+                    with recursive tree (id) as (
+                        select c.id from core.resources c join core.resources p on p.id = c.parent_id where p.data_source_id = $1 and p.source_key = $2
+                        union
+                        select c.id from core.resources c join tree t on c.parent_id = t.id
+                    )
+                    update core.resources d set path = $4 || substr(d.path, length($3) + 1)
+                    from tree where d.id = tree.id and left(d.path, length($3)) = $3
+                    """, ct, c.SourceId, r.SourceKey, oldPath, r.Path);
+            }
+
             c.Changed++;
         }
 
@@ -361,6 +389,200 @@ public sealed class NormaliseStateJob(TenantSession session, SourceHealth health
         return attributes;
     }
 
+    // ----- permissions -----
+
+    /// <summary>
+    /// Each record replaces every entry of its <c>source</c> on one resource (§9.7.1): the entries become <c>has_permission</c> edges from the
+    /// trustee to the resource, compared by trustee and <c>entryKey</c> with the current ones, so only what changed is closed, opened and
+    /// published. The record also sets the owner, <c>attributes.inheritanceDisabled</c>, whether the resource is a permission root, and
+    /// <c>permission_root_id</c> for it and the descendants that take their root from it (§9.14.3).
+    /// </summary>
+    private async Task<int?> PermissionsAsync(StateContext c, BatchPayload payload, CancellationToken ct)
+    {
+        for (var i = 0; i < payload.Lines.Count; i++)
+        {
+            var r = BatchPayload.Read<PermissionRecordV1>(payload.Lines[i]);
+            if (r is null || r.Op != "replace" || string.IsNullOrEmpty(r.ResourceKey) || r.Source is null || !PermissionSources.Contains(r.Source) || r.Entries is null
+                || r.Entries.Any(e => e is null || string.IsNullOrEmpty(e.EntryKey) || e.Allow is null || e.Trustee is null
+                                      || (string.IsNullOrEmpty(e.Trustee.Sid) && string.IsNullOrEmpty(e.Trustee.SourceKey) && string.IsNullOrEmpty(e.Trustee.LinkId))))
+            {
+                return i + 1;
+            }
+
+            var seen = r.ObservedAt ?? c.Now;
+            var resource = await Session.ScalarAsync<Guid?>(
+                "select id from core.resources where data_source_id = $1 and source_key = $2 and deleted_at is null", ct, c.SourceId, r.ResourceKey);
+            if (resource is not { } resourceId)
+            {
+                // The resource is not collected (yet): the next scan sends both again.
+                continue;
+            }
+
+            var wanted = new Dictionary<(Guid Trustee, string EntryKey), JsonObject>();
+            foreach (var e in r.Entries)
+            {
+                // A trustee that is only a sharing link is the Microsoft 365 connector's; there is no identity to draw the edge from.
+                if (await identities.ResolveAsync(c.SourceId, e.Trustee!.SourceKey, e.Trustee.Sid, seen, ct) is { } trustee)
+                {
+                    wanted[(trustee, e.EntryKey!)] = EdgeProperties(r.Source, e);
+                }
+            }
+
+            var current = new List<(Guid Id, Guid Trustee, string EntryKey, string Properties)>();
+            await using (var command = await Session.CommandAsync(
+                """
+                select id, from_id, properties ->> 'entryKey', properties::text from core.edges
+                where kind = 'has_permission' and to_id = $1 and properties ->> 'source' = $2 and valid_to is null
+                """, ct, resourceId, r.Source))
+            await using (var reader = await command.ExecuteReaderAsync(ct))
+            {
+                while (await reader.ReadAsync(ct))
+                {
+                    current.Add((reader.GetGuid(0), reader.GetGuid(1), reader.IsDBNull(2) ? "" : reader.GetString(2), reader.GetString(3)));
+                }
+            }
+
+            foreach (var edge in current)
+            {
+                if (wanted.TryGetValue((edge.Trustee, edge.EntryKey), out var properties))
+                {
+                    // The same entry: only its ordinal or display fields can differ, which is not a change of access.
+                    if (!JsonNode.DeepEquals(JsonNode.Parse(edge.Properties), properties))
+                    {
+                        await Session.ExecuteAsync("update core.edges set properties = $2::jsonb where id = $1", ct, edge.Id, properties.ToJsonString());
+                    }
+
+                    wanted.Remove((edge.Trustee, edge.EntryKey));
+                    continue;
+                }
+
+                await Session.ExecuteAsync("update core.edges set valid_to = $2 where id = $1", ct, edge.Id, seen);
+                c.Changed++;
+                PublishPermission(c, "removed", edge.Trustee, resourceId, JsonNode.Parse(edge.Properties)!.AsObject(), seen);
+            }
+
+            foreach (var ((trustee, _), properties) in wanted)
+            {
+                var inserted = await Session.ExecuteAsync(
+                    """
+                    insert into core.edges (id, kind, from_kind, from_id, to_kind, to_id, properties, valid_from)
+                    values ($1, 'has_permission', 'identity', $2, 'resource', $3, $4::jsonb, $5)
+                    on conflict do nothing
+                    """, ct, Guid.CreateVersion7(), trustee, resourceId, properties.ToJsonString(), seen);
+                if (inserted > 0)
+                {
+                    c.Changed++;
+                    PublishPermission(c, "added", trustee, resourceId, properties, seen);
+                }
+            }
+
+            await ApplyResourceAsync(c, resourceId, r, seen, ct);
+        }
+
+        return null;
+    }
+
+    private static JsonObject EdgeProperties(string source, PermissionEntryV1 e)
+    {
+        var properties = new JsonObject
+        {
+            ["source"] = source,
+            ["entryKey"] = e.EntryKey,
+            ["rights"] = new JsonArray((e.Rights ?? []).Select(x => (JsonNode?)x).ToArray()),
+            ["rawMask"] = e.RawMask,
+            ["inheritanceFlags"] = e.InheritanceFlags,
+            ["propagationFlags"] = e.PropagationFlags,
+            ["allow"] = e.Allow,
+            ["inherited"] = e.Inherited ?? false,
+            ["ordinal"] = e.Ordinal,
+            ["appliesTo"] = new JsonArray((e.AppliesTo ?? []).Select(x => (JsonNode?)x).ToArray()),
+        };
+        if (e.Scope is not null)
+        {
+            properties["scope"] = e.Scope;
+        }
+
+        if (e.ExpiresAt is not null)
+        {
+            properties["expiresAt"] = e.ExpiresAt;
+        }
+
+        return properties;
+    }
+
+    /// <summary>The owner, the inheritance flag, the root flag and the permission root of the resource the record is for.</summary>
+    private async Task ApplyResourceAsync(StateContext c, Guid resourceId, PermissionRecordV1 r, DateTimeOffset seen, CancellationToken ct)
+    {
+        var owner = string.IsNullOrEmpty(r.OwnerSid) ? null : await identities.ResolveAsync(c.SourceId, null, r.OwnerSid, seen, ct);
+        var patch = new JsonObject();
+        if (r.Source == "acl")
+        {
+            patch["inheritanceDisabled"] = r.Protected ?? false;
+        }
+
+        if (r.PermissionRoot is { } isRoot)
+        {
+            patch["permissionRoot"] = isRoot;
+        }
+
+        await Session.ExecuteAsync(
+            """
+            update core.resources set owner_identity_id = coalesce($2, owner_identity_id), attributes = attributes || $3::jsonb,
+                permissions_seen_at = greatest(permissions_seen_at, $4)
+            where id = $1
+            """, ct, resourceId, owner, patch.ToJsonString(), seen);
+
+        if (r.PermissionRoot is not { } root)
+        {
+            return;
+        }
+
+        // A root is its own; any other resource has its parent's (parents arrive first, §9.7.3 step 3).
+        var newRoot = root
+            ? resourceId
+            : await Session.ScalarAsync<Guid?>("select p.permission_root_id from core.resources r join core.resources p on p.id = r.parent_id where r.id = $1", ct, resourceId);
+        var oldRoot = await Session.ScalarAsync<Guid?>("select permission_root_id from core.resources where id = $1", ct, resourceId);
+        if (oldRoot == newRoot)
+        {
+            return;
+        }
+
+        await Session.ExecuteAsync("update core.resources set permission_root_id = $2 where id = $1", ct, resourceId, newRoot);
+
+        // The descendants that take their root from this resource: down to, and not into, the next roots.
+        await Session.ExecuteAsync(
+            """
+            with recursive tree (id) as (
+                select id from core.resources where parent_id = $1 and coalesce((attributes ->> 'permissionRoot')::bool, false) = false
+                union
+                select c.id from core.resources c join tree t on c.parent_id = t.id where coalesce((c.attributes ->> 'permissionRoot')::bool, false) = false
+            )
+            update core.resources d set permission_root_id = $2 from tree where d.id = tree.id and d.permission_root_id is distinct from $2
+            """, ct, resourceId, newRoot);
+    }
+
+    private void PublishPermission(StateContext c, string change, Guid trustee, Guid resource, JsonObject properties, DateTimeOffset at)
+    {
+        if (!c.Publish)
+        {
+            return;
+        }
+
+        Session.Publish("core.permission.changed.v1", new
+        {
+            dataSourceId = c.SourceId,
+            edgeKind = "has_permission",
+            change,
+            fromKind = "identity",
+            fromId = trustee,
+            resourceId = resource,
+            properties,
+            cause = c.Batch.ScanRunId is null ? "incremental" : "scan",
+            occurredAt = at,
+            scanRunId = c.Batch.ScanRunId,
+        }, "resource", resource.ToString());
+    }
+
     // ----- memberships -----
 
     private async Task<int?> MembershipsAsync(StateContext c, BatchPayload payload, CancellationToken ct)
@@ -377,7 +599,7 @@ public sealed class NormaliseStateJob(TenantSession session, SourceHealth health
             var seen = r.ObservedAt ?? c.Now;
             var group = await identities.ByKeyAsync(c.SourceId, r.GroupKey, ct)
                         ?? await identities.StubAsync(c.SourceId, r.GroupKey, "group", null, r.GroupKey, seen, ct);
-            var properties = new JsonObject { ["origin"] = "directory", ["primary"] = r.Primary ?? false };
+            var properties = new JsonObject { ["origin"] = c.SourceKind == "windows_file_server" ? "local" : "directory", ["primary"] = r.Primary ?? false };
 
             if (r.Op == "replace")
             {

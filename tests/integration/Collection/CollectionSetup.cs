@@ -17,8 +17,8 @@ public static class CollectionSetup
     private const string Password = "Long-Enough-Password-2026";
     private static int _address = 100;
 
-    /// <summary>An enrolled collector of tenant A with one Active Directory source assigned to it.</summary>
-    public static async Task<(FakeCollector Collector, Guid Source)> EnrolledWithSourceAsync(ServerFixture server)
+    /// <summary>An enrolled collector of tenant A with one source of the kind given (Active Directory by default) assigned to it.</summary>
+    public static async Task<(FakeCollector Collector, Guid Source)> EnrolledWithSourceAsync(ServerFixture server, string kind = "active_directory")
     {
         var email = $"s{Guid.NewGuid():N}"[..20] + "@corp.example.com";
         await TestUsers.AddLocalUserAsync(server, server.TenantA, email, Password);
@@ -32,16 +32,16 @@ public static class CollectionSetup
             throw new InvalidOperationException($"Enrolment answered {enrolled.StatusCode}: {await enrolled.Content.ReadAsStringAsync()}");
         }
 
-        var source = await NewSourceAsync(server, server.TenantA, collector.CollectorId);
+        var source = await NewSourceAsync(server, server.TenantA, collector.CollectorId, kind);
         return (collector, source);
     }
 
-    public static async Task<Guid> NewSourceAsync(ServerFixture server, TenantInfo tenant, Guid? collectorId)
+    public static async Task<Guid> NewSourceAsync(ServerFixture server, TenantInfo tenant, Guid? collectorId, string kind = "active_directory")
     {
         var id = Guid.NewGuid();
         await TestUsers.ExecOn(server, tenant,
-            "insert into core.data_sources (id, kind, name, status, collector_id) values ($1, 'active_directory', $2, 'healthy', $3)",
-            id, $"d{id:N}.corp.example.com", (object?)collectorId ?? DBNull.Value);
+            "insert into core.data_sources (id, kind, name, status, collector_id) values ($1, $4, $2, 'healthy', $3)",
+            id, $"d{id:N}.corp.example.com", (object?)collectorId ?? DBNull.Value, kind);
         return id;
     }
 

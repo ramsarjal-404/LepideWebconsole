@@ -148,6 +148,11 @@ public sealed class ScanRuns(TenantSession session, SourceHealth health, TimePro
     /// <summary>Marks deleted what the scan did not see. -1 when that would be more than 30% and more than 100 rows.</summary>
     private async Task<int> DeleteUnseenAsync(Guid sourceId, Guid runId, string kind, DateTimeOffset startedAt, CancellationToken ct)
     {
+        if (kind == "permissions")
+        {
+            return await CloseUnseenPermissionsAsync(sourceId, startedAt, ct);
+        }
+
         var table = kind == "identities" ? "core.identities" : kind == "structure" ? "core.resources" : null;
         if (table is null)
         {
@@ -188,6 +193,34 @@ public sealed class ScanRuns(TenantSession session, SourceHealth health, TimePro
 
         return await session.ExecuteAsync(
             "update core.resources set deleted_at = $3 where data_source_id = $1 and deleted_at is null and last_seen_at < $2", ct, sourceId, startedAt, now);
+    }
+
+    /// <summary>
+    /// Closes the current <c>has_permission</c> edges of every resource of the source whose permissions the scan did not send (§9.7.5).
+    /// -1 when that would be more than 30% and more than 100 edges.
+    /// </summary>
+    private async Task<int> CloseUnseenPermissionsAsync(Guid sourceId, DateTimeOffset startedAt, CancellationToken ct)
+    {
+        const string Edges =
+            """
+            from core.edges e join core.resources r on r.id = e.to_id
+            where e.kind = 'has_permission' and e.valid_to is null and r.data_source_id = $1
+            """;
+        var total = await session.ScalarAsync<long>($"select count(*) {Edges}", ct, sourceId);
+        var unseen = await session.ScalarAsync<long>(
+            $"select count(*) {Edges} and coalesce(r.permissions_seen_at, '-infinity') < $2", ct, sourceId, startedAt);
+        if (unseen > 100 && unseen * 10 > total * 3)
+        {
+            return -1;
+        }
+
+        return unseen == 0
+            ? 0
+            : await session.ExecuteAsync(
+                $"""
+                update core.edges set valid_to = $3 where id in (
+                    select e.id {Edges} and coalesce(r.permissions_seen_at, '-infinity') < $2)
+                """, ct, sourceId, startedAt, time.GetUtcNow());
     }
 
     private async Task FinishAsync(Guid sourceId, Guid runId, string kind, DateTimeOffset startedAt, string status, bool complete, object? error, int deleted,

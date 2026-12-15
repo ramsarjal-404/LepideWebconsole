@@ -50,7 +50,10 @@ public sealed class IdentityResolver(TenantSession session)
             limit 1
             """, ct, sid);
 
-    /// <summary>By key within the source, else by SID across the tenant, else a placeholder for the SID. Null when neither is given.</summary>
+    /// <summary>
+    /// By key within the source, else by SID within the source, else by SID across the tenant, else a placeholder for the SID. Null when
+    /// neither is given. The source comes first because a SID such as BUILTIN\Administrators names a different group on every server.
+    /// </summary>
     public async Task<Guid?> ResolveAsync(Guid sourceId, string? sourceKey, string? sid, DateTimeOffset seenAt, CancellationToken ct)
     {
         if (!string.IsNullOrEmpty(sourceKey) && await ByKeyAsync(sourceId, sourceKey, ct) is { } byKey)
@@ -61,6 +64,12 @@ public sealed class IdentityResolver(TenantSession session)
         if (string.IsNullOrEmpty(sid))
         {
             return null;
+        }
+
+        if (await session.ScalarAsync<Guid?>(
+                "select id from core.identities where data_source_id = $1 and sid = $2 order by deleted_at is not null, first_seen_at limit 1", ct, sourceId, sid) is { } inSource)
+        {
+            return inSource;
         }
 
         return await BySidAsync(sid, ct) ?? await PlaceholderAsync(sid, seenAt, ct);

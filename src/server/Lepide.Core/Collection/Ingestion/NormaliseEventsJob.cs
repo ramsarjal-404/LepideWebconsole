@@ -266,6 +266,21 @@ public sealed class NormaliseEventsJob(TenantSession session, SourceHealth healt
                 targetResource = await Session.ScalarAsync<Guid?>(
                     "select id from core.resources where data_source_id = $1 and source_key = $2", ct, sourceId, target.SourceKey);
             }
+            else if (target.Kind == "file" && !string.IsNullOrEmpty(target.Path))
+            {
+                // A file is a resource only when a module registered it (§9.9.3 step 3); the collector does not know, so it is found by path.
+                targetResource = await Session.ScalarAsync<Guid?>(
+                    "select id from core.resources where data_source_id = $1 and kind = 'file' and lower(path) = lower($2) and deleted_at is null limit 1", ct,
+                    sourceId, target.Path);
+            }
+        }
+
+        var extra = r.Extra;
+        if (r.Target is { Kind: "file" or "folder" } fileTarget && await FolderOfAsync(sourceId, fileTarget, targetResource, ct) is { } folder)
+        {
+            // The nearest registered folder, so that reports can ask for everything under a folder without a path scan (§9.9.5).
+            extra = r.Extra?.DeepClone().AsObject() ?? [];
+            extra["folderResourceId"] = folder.ToString();
         }
 
         return new AuditEventRecord
@@ -284,7 +299,7 @@ public sealed class NormaliseEventsJob(TenantSession session, SourceHealth healt
             TargetPath = r.Target?.Path,
             TargetClass = r.Target?.Class,
             Changes = (r.What ?? []).Where(w => w.Attribute is not null).Select(w => new AuditEventChange(w.Attribute!, Text(w.Old), Text(w.New))).ToList(),
-            Extra = r.Extra,
+            Extra = extra,
             SourceRecords = r.SourceRecords ?? [],
             WhereHost = r.WhereHost,
             FromHost = r.FromHost,
@@ -292,6 +307,29 @@ public sealed class NormaliseEventsJob(TenantSession session, SourceHealth healt
             SourceEventId = r.SourceEventId,
             MemberIdentityId = await MemberAsync(sourceId, r, occurred, ct),
         };
+    }
+
+    /// <summary>A folder target's own resource, else the folder or share with the longest path that the target's path is under.</summary>
+    private async Task<Guid?> FolderOfAsync(Guid sourceId, EventTarget target, Guid? targetResource, CancellationToken ct)
+    {
+        if (target.Kind == "folder" && targetResource is { } own)
+        {
+            return own;
+        }
+
+        if (string.IsNullOrEmpty(target.Path))
+        {
+            return null;
+        }
+
+        return await Session.ScalarAsync<Guid?>(
+            """
+            select id from core.resources
+            where data_source_id = $1 and kind in ('folder', 'share') and deleted_at is null and length($2) > length(path)
+              and lower(left($2, length(path) + 1)) = lower(path) || '\'
+            order by length(path) desc, kind = 'folder' desc
+            limit 1
+            """, ct, sourceId, target.Path);
     }
 
     /// <summary>The member of an <c>add_member</c> or <c>remove_member</c>: <c>extra.member</c> when the connector names it, else the
