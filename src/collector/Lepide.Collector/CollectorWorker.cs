@@ -6,6 +6,7 @@ using Lepide.Collector.Commands;
 using Lepide.Collector.Readers;
 using Lepide.Collector.Settings;
 using Lepide.Collector.Transport;
+using Lepide.Collector.Update;
 
 namespace Lepide.Collector;
 
@@ -69,11 +70,17 @@ public sealed partial class CollectorWorker(ILogger<CollectorWorker> logger, Col
             return new FileServerAccess(connection.Server, connection.Log, connection.Log, connection.AccountSid, connection);
         }, report, scans);
         var host = new ReaderHost(runner.RunAsync, envelope => CredentialDecryptor.Decrypt(envelope, privateKey), fileServers.RunAsync);
+        var updateFiles = UpdateFiles.OfThisMachine();
+        var updates = new UpdateTracker(updateFiles, Version);
+        var trust = PackageTrust.OfThisBuild();
+        CollectorSession? running = null;
         var session = new CollectorSession(settings, http, server, identity => new CommandDispatcher(identity, new InMemoryCompletedCommands(),
             [new ConnectionTestHandler(directoryEnvironment, server, machine, () => new WindowsFileServerEnvironment()), new DetectDomainHandler(new WindowsMachineDomain()),
                 new ListSharesHandler(new WindowsFileServerEnvironment()),
                 new CheckNativeAuditingHandler(directoryEnvironment, server, () => new WindowsFileServerEnvironment()), new ScanNowHandler(scans),
-                new RescanControllersHandler(directoryEnvironment, server, (controller, credential) => new ActiveDirectoryDiscoverySource(controller, credential))], new EmptyActionAllowList(), TimeProvider.System), Version, lanes, host.Apply, report);
+                new UpdateHandler(server, updateFiles, updates, trust, Version, ct => running!.HeartbeatAsync(ct), WindowsUpdateMachine.StartUpdaterService, TimeProvider.System),
+                new RescanControllersHandler(directoryEnvironment, server, (controller, credential) => new ActiveDirectoryDiscoverySource(controller, credential))], new EmptyActionAllowList(), TimeProvider.System), Version, lanes, host.Apply, report, updates);
+        running = session;
         try
         {
             await session.RunAsync((message, e) => LogCallFailed(logger, message, e), stoppingToken);

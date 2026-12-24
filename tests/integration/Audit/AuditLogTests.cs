@@ -243,6 +243,18 @@ public sealed class AuditLogTests(ServerFixture server) : IClassFixture<ServerFi
         await Expect("PATCH /api/v1/data-sources/{id}", () => admin.PatchAsync($"/api/v1/data-sources/{sourceId}", new { name = $"audit-{sourceId:N}"[..16], version = sourceVersion }));
         await Expect("POST /api/v1/data-sources/{id}/stop", () => admin.PostAsync($"/api/v1/data-sources/{sourceId}/stop"));
         await Expect("POST /api/v1/data-sources/{id}/start", () => admin.PostAsync($"/api/v1/data-sources/{sourceId}/start"));
+        // An older collector, and the installer it is updated from (its signature is the collector's to check).
+        var installer = Path.Combine(Directory.CreateDirectory(Path.Combine(server.Installation.Config.PackagesDirectory, "collector")).FullName,
+            Lepide.Packaging.PackageManifest.FileNameOf(Lepide.Infrastructure.Hosting.ProductVersion.Current));
+        await File.WriteAllTextAsync(installer, "installer");
+        await using (var content = File.OpenRead(installer))
+        {
+            await File.WriteAllTextAsync(installer + ".json", new Lepide.Packaging.PackageManifest(Lepide.Infrastructure.Hosting.ProductVersion.Current,
+                Lepide.Packaging.PackageManifest.HashOf(content), content.Length, Lepide.Infrastructure.Hosting.ProductVersion.Current, "").ToJson());
+        }
+
+        await collector.HeartbeatAsync(new { version = "0.9.0", capabilities = new[] { "active_directory" }, bufferBytes = 0L, bufferLimitBytes = 1000L });
+        await Expect("POST /api/v1/collectors/{id}/update", () => admin.PostAsync($"/api/v1/collectors/{collector.CollectorId}/update"));
         var controllerId = Guid.NewGuid();
         await TestUsers.ExecOn(server, server.TenantA, "insert into core.domain_controllers (id, data_source_id, name, ip) values ($1, $2, 'dc01.lab.lepide.test', '192.0.2.10')", controllerId, sourceId);
         await Expect("PATCH /api/v1/data-sources/{id}/domain-controllers/{controllerId}", () => admin.PatchAsync(

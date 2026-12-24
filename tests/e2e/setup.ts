@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { port } from './playwright.config';
@@ -83,7 +83,12 @@ export default async function globalSetup() {
   };
   // Stands for the collector's installer: the browser tests only that it arrives under its name.
   mkdirSync(join(dir, 'packages', 'collector'), { recursive: true });
-  file(join('packages', 'collector', 'LepideCollector-1.0.0-x64.msi'), 'not a real installer');
+  const installer = 'not a real installer';
+  file(join('packages', 'collector', 'LepideCollector-1.0.0-x64.msi'), installer);
+  // The server checks the size and hash; the signature is for the collector to check, and none runs here.
+  file(join('packages', 'collector', 'LepideCollector-1.0.0-x64.msi.json'), JSON.stringify({
+    version: '1.0.0', sha256: createHash('sha256').update(installer).digest('hex'), sizeBytes: installer.length, minServerVersion: '1.0.0', signature: Buffer.alloc(64).toString('base64'),
+  }));
   // The run's folder, for state the spec files share (the administrator's second-factor secret).
   process.env.LEPIDE_E2E_DIR = dir;
   // A self-signed test server: Node's own requests in this set-up accept it.

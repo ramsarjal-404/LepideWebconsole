@@ -151,6 +151,12 @@
           "System.Security.Cryptography.ProtectedData": "[10.0.0, )"
         }
       },
+      "lepide.packaging": {
+        "type": "Project",
+        "dependencies": {
+          "BouncyCastle.Cryptography": "[2.6.2, )"
+        }
+      },
       "BouncyCastle.Cryptography": {
         "type": "CentralTransitive",
         "requested": "[2.6.2, )",

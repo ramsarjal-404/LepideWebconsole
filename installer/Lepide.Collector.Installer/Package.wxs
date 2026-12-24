@@ -54,6 +54,14 @@
                             RestartServiceDelayInSeconds="60" ResetPeriodInDays="1" />
       </ServiceInstall>
       <ServiceControl Id="CollectorServiceControl" Name="LepideCollector" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+      <!-- core-collection.md 9.5: installs an update the collector was sent. The collector's own account may start it and see how it is, nothing else;
+           the SID is that of NT SERVICE\LepideCollector. The rest is what Windows gives a service. -->
+      <ServiceInstall Id="UpdaterService" Name="LepideCollectorUpdater" DisplayName="Lepide Collector Updater" Arguments="updater"
+                      Description="Checks and installs updates of the Lepide Collector. Runs only while an update is installed."
+                      Type="ownProcess" Start="demand" ErrorControl="normal" Vital="yes">
+        <PermissionEx Id="UpdaterServiceSecurity" Sddl="D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;LCRP;;;S-1-5-80-3052118755-4137142516-37604009-1530524429-337402894)" />
+      </ServiceInstall>
+      <ServiceControl Id="UpdaterServiceControl" Name="LepideCollectorUpdater" Stop="both" Remove="uninstall" Wait="yes" />
     </Component>
 
     <Component Id="EventSource" Directory="CollectorFolder" Guid="2F0E3B0B-7A5C-4B0E-8C0E-6D0E9C5B7E21">

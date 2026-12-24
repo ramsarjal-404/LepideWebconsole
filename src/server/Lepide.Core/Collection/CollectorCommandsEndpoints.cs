@@ -85,8 +85,8 @@ public static partial class CollectorProtocolEndpoints
         }
     }
 
-    private static async Task<IResult> CommandResultAsync(Guid id, CommandResultRequest body, TenantSession session, CollectorCaller caller, TimeProvider time,
-        CancellationToken ct)
+    private static async Task<IResult> CommandResultAsync(Guid id, CommandResultRequest body, TenantSession session, CollectorCaller caller, CollectorUpdates updates,
+        TimeProvider time, CancellationToken ct)
     {
         var collectorId = caller.CollectorId!.Value;
         if (body.Status is not ("completed" or "failed" or "refused"))
@@ -97,12 +97,21 @@ public static partial class CollectorProtocolEndpoints
         var result = body.Status == "refused"
             ? new JsonObject { ["refused"] = true, ["reason"] = body.Reason ?? "" }.ToJsonString()
             : body.Result is { } r ? r.GetRawText() : "null";
-        var updated = await session.ExecuteAsync(
+        await session.BeginAsync(ct);
+        var kind = await session.ScalarAsync<string>(
             """
             update core.collector_commands set status = $3, result = $4::jsonb, completed_at = $5
             where id = $1 and collector_id = $2 and status in ('delivered', 'expired')
+            returning kind
             """, ct, id, collectorId, body.Status == "completed" ? "completed" : "failed", result, time.GetUtcNow());
-        if (updated == 0)
+        if (kind == "update" && body.Status != "completed")
+        {
+            // §9.5: the collector did not start installing. A completed command means only that it did; the heartbeat says how that ended.
+            await updates.FailAsync(collectorId, body.Result is { ValueKind: JsonValueKind.Object } failed && failed.TryGetProperty("reason", out var reason) ? reason.ToString() : null, ct);
+        }
+
+        await session.CommitAsync(ct);
+        if (kind is null)
         {
             // A result sent again for a command that already has one is accepted and changes nothing; anything else is not this collector's.
             var status = await session.ScalarAsync<string>("select status from core.collector_commands where id = $1 and collector_id = $2", ct, id, collectorId);

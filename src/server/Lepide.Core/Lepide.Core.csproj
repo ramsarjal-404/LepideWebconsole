@@ -9,6 +9,7 @@
     <PackageReference Include="System.Security.Cryptography.Pkcs" />
     <PackageReference Include="Npgsql" />
     <ProjectReference Include="../Lepide.Contracts/Lepide.Contracts.csproj" />
+    <ProjectReference Include="../../shared/Lepide.Packaging/Lepide.Packaging.csproj" />
     <ProjectReference Include="../Lepide.Infrastructure/Lepide.Infrastructure.csproj" />
   </ItemGroup>
 </Project>

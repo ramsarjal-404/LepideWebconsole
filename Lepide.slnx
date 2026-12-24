@@ -21,11 +21,13 @@
   </Folder>
   <Folder Name="/src/shared/">
     <Project Path="src/shared/Lepide.Classification/Lepide.Classification.csproj" />
+    <Project Path="src/shared/Lepide.Packaging/Lepide.Packaging.csproj" />
   </Folder>
   <Folder Name="/src/tools/">
     <Project Path="src/tools/Lepide.Admin/Lepide.Admin.csproj" />
     <Project Path="src/tools/Lepide.LicenceIssuer/Lepide.LicenceIssuer.csproj" />
     <Project Path="src/tools/Lepide.Migrator/Lepide.Migrator.csproj" />
+    <Project Path="src/tools/Lepide.PackageSigner/Lepide.PackageSigner.csproj" />
   </Folder>
   <Folder Name="/tests/" />
   <Folder Name="/tests/architecture/">

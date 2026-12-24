@@ -31,9 +31,27 @@ public static partial class CollectorProtocolEndpoints
         collector.MapGet("/commands", CommandsAsync).RequireCollector();
         collector.MapPost("/commands/{id:guid}/result", CommandResultAsync).RequireCollector();
         collector.MapGet("/credentials/{reference}", CredentialAsync).RequireCollector();
+        collector.MapGet("/packages/{version}", PackageAsync).RequireCollector();
     }
 
-    private static async Task<IResult> HeartbeatAsync(HeartbeatRequest body, TenantSession session, CollectorCaller caller, IJobScheduler scheduler, TimeProvider time, CancellationToken ct)
+    /// <summary>The header that carries the package's signature (§9.5 step 3): the <c>update</c> command names only version, hash and size.</summary>
+    public const string PackageSignatureHeader = "X-Lepide-Package-Signature";
+
+    /// <summary>§4.6: the installer an <c>update</c> command names, only for a collector that is being updated to it. Supports <c>Range</c>.</summary>
+    private static async Task<IResult> PackageAsync(string version, HttpContext http, TenantSession session, CollectorCaller caller, CollectorPackages packages, CancellationToken ct)
+    {
+        var asked = await session.ScalarAsync<bool?>(
+            "select true from core.collectors where id = $1 and desired_version = $2 and update_status in ('requested', 'installing')", ct, caller.CollectorId!.Value, version);
+        if (asked is not true || await packages.CurrentAsync(ct) is not { } package || package.Manifest.Version != version)
+        {
+            return ApiProblem.Create(StatusCodes.Status404NotFound, "not_found.collector_package", "Not found", "There is no update for this collector.");
+        }
+
+        http.Response.Headers[PackageSignatureHeader] = package.Manifest.Signature;
+        return Results.File(package.Path, "application/octet-stream", enableRangeProcessing: true);
+    }
+
+    private static async Task<IResult> HeartbeatAsync(HeartbeatRequest body, TenantSession session, CollectorCaller caller, CollectorUpdates updates, IJobScheduler scheduler, TimeProvider time, CancellationToken ct)
     {
         var collectorId = caller.CollectorId!.Value;
         var now = time.GetUtcNow();
@@ -46,6 +64,7 @@ public static partial class CollectorProtocolEndpoints
                 "This collector has been revoked. It stops collecting and calling the server.");
         }
 
+        var versionBefore = await session.ScalarAsync<string>("select version from core.collectors where id = $1", ct, collectorId);
         var etag = await session.ScalarAsync<string>(
             """
             update core.collectors set status = 'online', last_heartbeat_at = $2, version = coalesce($3, version), capabilities = coalesce($4, capabilities),
@@ -53,6 +72,8 @@ public static partial class CollectorProtocolEndpoints
             where id = $1
             returning config_etag
             """, ct, collectorId, now, body.Version, body.Capabilities, body.BufferBytes, body.BufferLimitBytes, body.TamperSuspected);
+
+        await updates.OnHeartbeatAsync(collectorId, versionBefore, body.Version, body.Update, ct);
 
         foreach (var source in body.Sources ?? [])
         {

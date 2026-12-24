@@ -120,7 +120,8 @@ public static partial class DataSourcesEndpoints
 
     // ---- Bulk ----
 
-    private static async Task<IResult> BulkAsync(BulkRequest body, TenantSession session, ISecretVault vault, Caller caller, CollectorConfigService configs, TimeProvider time, CancellationToken ct)
+    private static async Task<IResult> BulkAsync(BulkRequest body, TenantSession session, ISecretVault vault, Caller caller, CollectorConfigService configs,
+        CollectorUpdates updates, TimeProvider time, CancellationToken ct)
     {
         if (body.Command is null || !BulkCommands.Contains(body.Command))
         {
@@ -132,20 +133,22 @@ public static partial class DataSourcesEndpoints
             return AccessData.Validation("ids", "Choose between 1 and 200 data sources.");
         }
 
-        if (body.Command is "update_agent")
-        {
-            // Needs the collector self-update of §9.6, which is not built yet.
-            return AccessData.Validation("command", "This command is not available yet.");
-        }
-
-        if (body.Command is "uninstall_agent" && !caller.Has(CorePermissions.CollectorsManage))
+        if (body.Command is "uninstall_agent" or "update_agent" && !caller.Has(CorePermissions.CollectorsManage))
         {
             return AuthProblems.MissingPermission();
         }
 
         var results = new JsonArray();
+        var asked = new HashSet<Guid>();
         foreach (var id in body.Ids.Distinct())
         {
+            if (body.Command == "update_agent")
+            {
+                var refusal = await UpdateAgentAsync(id, asked, session, updates, caller, ct);
+                results.Add(new JsonObject { ["id"] = id.ToString(), ["status"] = refusal is null ? "succeeded" : "failed", ["error"] = refusal?.Code, ["detail"] = refusal?.Detail });
+                continue;
+            }
+
             if (body.Command == "uninstall_agent")
             {
                 var (state, error) = await UninstallAgentAsync(id, session, caller, configs, time, ct);
@@ -174,6 +177,37 @@ public static partial class DataSourcesEndpoints
             Details: new JsonObject { ["command"] = body.Command, ["succeeded"] = results.Count(r => r!["status"]!.GetValue<string>() == "succeeded"), ["failed"] = results.Count(r => r!["status"]!.GetValue<string>() == "failed") }));
         await session.CommitAsync(ct);
         return Results.Text(new JsonObject { ["results"] = results }.ToJsonString(), "application/json");
+    }
+
+    /// <summary>Bulk <c>update_agent</c> for one source. Two sources of one collector ask it once, and both succeed.</summary>
+    private static async Task<UpdateRefusal?> UpdateAgentAsync(Guid id, HashSet<Guid> asked, TenantSession session, CollectorUpdates updates, Caller caller, CancellationToken ct)
+    {
+        if (await RemovedAsync(session, id, ct))
+        {
+            return new UpdateRefusal("not_found.data_source", "This data source no longer exists.");
+        }
+
+        if (await session.ScalarAsync<Guid?>("select collector_id from core.data_sources where id = $1", ct, id) is not { } collectorId)
+        {
+            return new UpdateRefusal("conflict.state", "No agent is installed");
+        }
+
+        if (asked.Contains(collectorId))
+        {
+            return null;
+        }
+
+        await session.BeginAsync(ct);
+        var (_, refusal) = await updates.RequestAsync(collectorId, caller.DisplayName, ct);
+        if (refusal is not null)
+        {
+            await session.RollbackAsync(ct);
+            return refusal;
+        }
+
+        await session.CommitAsync(ct);
+        asked.Add(collectorId);
+        return null;
     }
 
     // ---- Commands to the collector ----

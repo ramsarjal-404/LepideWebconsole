@@ -21,7 +21,7 @@ import {
   type Column,
 } from '@lepide/ds-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { RowMenu } from '../../../shared/ui/RowMenu';
 import {
@@ -52,6 +52,7 @@ import {
   bulkReport,
   countsLine,
   fileServerErrors,
+  finishedUpdates,
   needsPolling,
   skipReason,
   type BulkCommand,
@@ -77,6 +78,13 @@ export function FileServersTab() {
     refetchInterval: (q) => (q.state.data && needsPolling(q.state.data) ? 5000 : false),
   });
   const rows = useMemo(() => servers.data ?? [], [servers.data]);
+  const shown = useRef<FileServerSource[]>([]);
+  useEffect(() => {
+    for (const { host, failed } of finishedUpdates(shown.current, rows)) {
+      toast(failed ? { variant: 'error', title: `The agent on ${host} was not updated`, message: failed } : { variant: 'success', message: `The agent on ${host} is up to date` });
+    }
+    shown.current = rows;
+  }, [rows, toast]);
   const [selected, setSelected] = useState<string[]>([]);
   const chosen = rows.filter((r) => selected.includes(r.id));
   const state = actionsState(chosen.length);

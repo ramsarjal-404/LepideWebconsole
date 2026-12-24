@@ -124,8 +124,7 @@ public sealed class DataSourceOperationsTests : IClassFixture<ServerFixture>
     [Theory]
     [InlineData("{\"command\":\"explode\",\"ids\":[\"00000000-0000-0000-0000-000000000001\"]}")]
     [InlineData("{\"command\":\"stop\",\"ids\":[]}")]
-    [InlineData("{\"command\":\"update_agent\",\"ids\":[\"00000000-0000-0000-0000-000000000001\"]}")]
-    public async Task Bulk_refuses_an_unknown_command_no_ids_or_a_command_not_built(string json)
+    public async Task Bulk_refuses_an_unknown_command_or_no_ids(string json)
     {
         var admin = await AdminAsync();
         var response = await admin.SendAsync(HttpMethod.Post, "/api/v1/data-sources/bulk", JsonSerializer.Deserialize<JsonElement>(json));

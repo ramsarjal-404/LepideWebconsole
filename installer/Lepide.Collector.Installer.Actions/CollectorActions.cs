@@ -95,17 +95,25 @@ namespace Lepide.Collector.Installer
         [CustomAction]
         public static ActionResult RemoveData(Session session)
         {
-            var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Lepide", "Collector");
-            try
+            var folders = new[]
             {
-                if (Directory.Exists(folder))
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Lepide", "Collector"),
+                // Left by the updater: the last update's package and log. This step is 64-bit, as the updater is, so both mean the same Program Files.
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Lepide", "Updater"),
+            };
+            foreach (var folder in folders)
+            {
+                try
                 {
-                    Directory.Delete(folder, true);
+                    if (Directory.Exists(folder))
+                    {
+                        Directory.Delete(folder, true);
+                    }
                 }
-            }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
-            {
-                session.Log("The data folder {0} could not be removed: {1}", folder, e.Message);
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+                {
+                    session.Log("The folder {0} could not be removed: {1}", folder, e.Message);
+                }
             }
 
             return ActionResult.Success;

@@ -398,8 +398,8 @@ public sealed class FileServersTests : IClassFixture<ServerFixture>
         var results = response.GetProperty("results").EnumerateArray().ToDictionary(r => r.GetProperty("id").GetGuid());
         Assert.Equal("succeeded", results[own].GetProperty("status").GetString());
         Assert.Equal("succeeded", results[remote].GetProperty("status").GetString());
-        Assert.Equal("skipped", results[notInstalled].GetProperty("status").GetString());
-        Assert.Equal("No agent is installed", results[notInstalled].GetProperty("error").GetString());
+        Assert.Equal("failed", results[notInstalled].GetProperty("status").GetString());
+        Assert.Equal("conflict.state", results[notInstalled].GetProperty("error").GetString());
 
         Assert.Equal("revoked", await ScalarAsync<string>("select status from core.collectors where id = $1", ownCollector.CollectorId));
         Assert.Equal("online", await ScalarAsync<string>("select status from core.collectors where id = $1", shared.CollectorId));

@@ -10,6 +10,7 @@ import {
   addOnce,
   bufferLimitError,
   bulkReport,
+  finishedUpdates,
   certificateExpiring,
   countsLine,
   dataSourceTiles,
@@ -239,6 +240,32 @@ describe('File servers (settings-add-data-source-file-server.md)', () => {
       { id: 'b', status: 'failed', error: 'failed' },
     ]);
     expect(mixed).toMatchObject({ variant: 'warning', message: '1 of 2 file servers started. 1 failed.' });
+  });
+
+  it('TC-SETTINGS-ADD-DATA-SOURCE-FILE-SERVER-07 names why an agent was not asked to update', () => {
+    const rows = [server({}, 'a', 'a.lab.lepide.test'), server({ agentStatus: 'offline' }, 'b', 'b.lab.lepide.test'), server({ agentStatus: 'not_installed' }, 'c', 'c.lab.lepide.test'), server({}, 'd', 'd.lab.lepide.test')];
+    const skipped = (id: string, detail: string) => ({ id, status: 'failed' as const, error: 'conflict.state', detail });
+    const report = bulkReport('update_agent', rows, [
+      skipped('a', 'The collector is already up to date.'),
+      skipped('b', 'The collector is offline.'),
+      skipped('c', 'No agent is installed'),
+      { id: 'd', status: 'succeeded', error: null },
+    ]);
+    expect(report.message).toBe('Agent update started on 1 file server');
+    expect(report.lines.map((l) => l.reason)).toEqual(['Already up to date', 'The collector is offline', 'No agent is installed', null]);
+
+    const damaged = bulkReport('update_agent', [rows[0]!], [{ id: 'a', status: 'failed', error: 'not_found.collector_installer', detail: 'The collector installer is not on this server.' }]);
+    expect(damaged).toMatchObject({ variant: 'warning', lines: [{ outcome: 'failed', reason: 'The collector installer is not on this server.' }] });
+  });
+
+  it('TC-SETTINGS-ADD-DATA-SOURCE-FILE-SERVER-07 tells only of updates that ended here', () => {
+    const before = [server({ agentStatus: 'updating' }, 'a', 'a.lab.lepide.test'), server({ agentStatus: 'updating' }, 'b', 'b.lab.lepide.test'), server({ agentStatus: 'updating' }, 'c', 'c.lab.lepide.test'), server({}, 'd')];
+    const after = [server({}, 'a', 'a.lab.lepide.test'), server({ agentStatus: 'update_failed', agentStatusDetail: 'Refused.' }, 'b', 'b.lab.lepide.test'), server({ agentStatus: 'updating' }, 'c', 'c.lab.lepide.test'), server({}, 'd')];
+    expect(finishedUpdates(before, after)).toEqual([
+      { host: 'a.lab.lepide.test', failed: null },
+      { host: 'b.lab.lepide.test', failed: 'Refused.' },
+    ]);
+    expect(finishedUpdates([], after)).toEqual([]);
   });
 
   it('TC-SETTINGS-ADD-DATA-SOURCE-FILE-SERVER-14 polls only while a row is in progress or configuring', () => {

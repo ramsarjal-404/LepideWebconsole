@@ -10,7 +10,7 @@ public sealed class ModuleBoundaryTests
     /// <summary>Every assembly that the server host loads and that implements <see cref="IModule"/> is a module.</summary>
     public static readonly string[] Modules = DiscoverModules();
 
-    private static readonly string[] SharedAssemblies = ["Lepide.Contracts", "Lepide.Infrastructure", "Lepide.Classification"];
+    private static readonly string[] SharedAssemblies = ["Lepide.Contracts", "Lepide.Infrastructure", "Lepide.Classification", "Lepide.Packaging"];
 
     public static TheoryData<string> ModuleNames() => new(Modules);
 

@@ -3,6 +3,8 @@ using Lepide.Contracts;
 using Lepide.Contracts.Platform;
 using Lepide.Core.Collection.Ingestion;
 using Lepide.Infrastructure.Data;
+using Lepide.Infrastructure.Hosting;
+using Lepide.Packaging;
 
 namespace Lepide.Core.Collection;
 
@@ -11,7 +13,7 @@ namespace Lepide.Core.Collection;
 /// sent a heartbeat for 180 seconds; then, for every source that is not stopped, raises and clears the events that follow from what the
 /// collector last reported, and sets the status by the §9.12 order: stopped, failed, configuring, degraded, healthy.
 /// </summary>
-public sealed class SourceHealthJob(TenantSession session, SourceHealth health, TimeProvider time) : IJobHandler
+public sealed class SourceHealthJob(TenantSession session, SourceHealth health, CollectorUpdates updates, TimeProvider time) : IJobHandler
 {
     public const string JobType = "core.source.evaluate_health";
 
@@ -24,13 +26,14 @@ public sealed class SourceHealthJob(TenantSession session, SourceHealth health, 
 
     private sealed record Source(Guid Id, string Name, string Status, string? Detail, Guid CollectorId, string CollectorName, string CollectorStatus,
         DateTimeOffset? LastHeartbeat, long? BufferBytes, long? BufferLimit, bool Tamper, string? State, string? StateDetail, int UnreachableBeats, string Account,
-        bool BaselineRunning);
+        bool BaselineRunning, string? CollectorVersion);
 
     public async Task<JsonNode?> RunAsync(IJobContext context, CancellationToken ct)
     {
         var now = time.GetUtcNow();
         await session.BeginAsync(ct);
         var offline = await MarkOfflineAsync(now, ct);
+        var (timedOut, requested) = await updates.SweepAsync(ct);
         var changed = 0;
         foreach (var source in await LoadAsync(ct))
         {
@@ -41,7 +44,7 @@ public sealed class SourceHealthJob(TenantSession session, SourceHealth health, 
         }
 
         await session.CommitAsync(ct);
-        return new JsonObject { ["collectorsOffline"] = offline, ["sourcesChanged"] = changed };
+        return new JsonObject { ["collectorsOffline"] = offline, ["sourcesChanged"] = changed, ["updatesTimedOut"] = timedOut, ["updatesRequested"] = requested };
     }
 
     private async Task<int> MarkOfflineAsync(DateTimeOffset now, CancellationToken ct)
@@ -72,7 +75,8 @@ public sealed class SourceHealthJob(TenantSession session, SourceHealth health, 
             """
             select s.id, s.name, s.status, s.status_detail, c.id, c.name, c.status, c.last_heartbeat_at, c.buffer_bytes, c.buffer_limit_bytes, c.tamper_suspected,
                    s.collector_state, s.collector_state_detail, s.unreachable_beats, coalesce(d.account_upn, f.account_upn, ''),
-                   exists (select 1 from core.scan_runs r where r.data_source_id = s.id and r.trigger = 'baseline' and r.status in ('queued', 'running'))
+                   exists (select 1 from core.scan_runs r where r.data_source_id = s.id and r.trigger = 'baseline' and r.status in ('queued', 'running')),
+                   c.version
             from core.data_sources s
             join core.collectors c on c.id = s.collector_id
             left join core.directory_domains d on d.data_source_id = s.id
@@ -86,7 +90,8 @@ public sealed class SourceHealthJob(TenantSession session, SourceHealth health, 
             sources.Add(new Source(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3), reader.GetGuid(4),
                 reader.GetString(5), reader.GetString(6), reader.IsDBNull(7) ? null : reader.GetFieldValue<DateTimeOffset>(7), reader.IsDBNull(8) ? null : reader.GetInt64(8),
                 reader.IsDBNull(9) ? null : reader.GetInt64(9), reader.GetBoolean(10), reader.IsDBNull(11) ? null : reader.GetString(11),
-                reader.IsDBNull(12) ? null : reader.GetString(12), reader.GetInt32(13), reader.GetString(14), reader.GetBoolean(15)));
+                reader.IsDBNull(12) ? null : reader.GetString(12), reader.GetInt32(13), reader.GetString(14), reader.GetBoolean(15),
+                reader.IsDBNull(16) ? null : reader.GetString(16)));
         }
 
         return sources;
@@ -123,6 +128,9 @@ public sealed class SourceHealthJob(TenantSession session, SourceHealth health, 
         }
 
         await SetAsync(s.Id, "collector_tamper_suspected", "error", s.Tamper ? $"The collector {s.CollectorName} failed its integrity check." : null, ct);
+
+        await SetAsync(s.Id, "collector_update_required", "warning", ProductVersions.IsAccepted(s.CollectorVersion, ProductVersion.Current)
+            ? null : $"The collector {s.CollectorName} must be updated to {ProductVersion.Current}.", ct);
 
         // buffer_high: raised above 80%, cleared below 70%; in between it keeps whatever it was.
         if (s.BufferBytes is { } bytes && s.BufferLimit is > 0 and var limit)

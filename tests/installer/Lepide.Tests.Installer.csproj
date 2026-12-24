@@ -12,6 +12,9 @@
     <PackageReference Include="WixToolset.Dtf.WindowsInstaller.Package" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../../src/shared/Lepide.Packaging/Lepide.Packaging.csproj" />
+  </ItemGroup>
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

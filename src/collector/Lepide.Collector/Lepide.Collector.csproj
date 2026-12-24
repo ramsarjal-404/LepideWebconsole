@@ -5,8 +5,15 @@
     <!-- The installer carries the collector with its own .NET runtime (scripts/build-collector-installer.ps1). -->
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
   </PropertyGroup>
+  <!-- core-collection.md 9.5: the Lepide release key (its public half) and, on a release, the publisher named by the code-signing certificate. Only
+       scripts/build-collector-installer.ps1 gives them; a collector built without the key refuses every update. -->
+  <ItemGroup>
+    <AssemblyMetadata Condition="'$(LepideReleaseKey)' != ''" Include="LepideReleaseKey" Value="$(LepideReleaseKey)" />
+    <AssemblyMetadata Condition="'$(LepidePublisher)' != ''" Include="LepidePublisher" Value="$(LepidePublisher)" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../shared/Lepide.Classification/Lepide.Classification.csproj" />
+    <ProjectReference Include="../../shared/Lepide.Packaging/Lepide.Packaging.csproj" />
     <ProjectReference Include="../Lepide.Collector.ActiveDirectory/Lepide.Collector.ActiveDirectory.csproj" />
     <ProjectReference Include="../Lepide.Collector.FileServer/Lepide.Collector.FileServer.csproj" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />

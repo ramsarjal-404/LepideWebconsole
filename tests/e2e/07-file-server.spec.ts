@@ -1,10 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
 import { adminEmail, adminPassword } from './setup';
 import { expectAccessible, signInAdmin } from './helpers';
+import { FakeCollector } from './fakeCollector';
 
 /**
  * settings-add-data-source*.md (M4): the Add data source page and the four file server tabs, as the built-in administrator, against the
- * deployed build. Hosts are fixtures (lab.lepide.test); no collector is installed, so rows stay Not installed.
+ * deployed build. Hosts are fixtures (lab.lepide.test); no collector is installed. Update agent talks to a scripted one.
  */
 test.describe.configure({ mode: 'serial' });
 
@@ -68,6 +69,53 @@ test('Remove file servers removes the ticked file server and reports it', async 
   await page.getByRole('dialog', { name: 'Remove 1 file server?' }).getByRole('button', { name: 'Remove' }).click();
   await expect(page.getByText('Removed 1 file server')).toBeVisible();
   await expect(page.getByRole('row', { name: /fs-e2e\.lab\.lepide\.test/ })).toBeHidden();
+});
+
+test('TC-SETTINGS-ADD-DATA-SOURCE-FILE-SERVER-07 Update agent ends as Installed, or as Failed with the reason', async () => {
+  const host = 'fs-update.lab.lepide.test';
+  await page.goto('/settings/add-data-source/file-server');
+  await page.getByRole('button', { name: 'Add file server' }).first().click();
+  const dialog = page.getByRole('dialog', { name: 'Add file server' });
+  await dialog.getByLabel('File server name or IP').fill(host);
+  await dialog.getByRole('button', { name: 'Add file server' }).click();
+  const install = page.getByRole('dialog', { name: 'Install agent' });
+  const command = install.getByText(/ENROLMENT_TOKEN=/).first();
+  await expect(command).toBeVisible({ timeout: 30_000 });
+  const token = /ENROLMENT_TOKEN="?([^"\s]+)/.exec(await command.innerText())![1]!;
+  const collector = new FakeCollector('0.9.0');
+  await collector.enrol(token, host);
+  await collector.heartbeat();
+  await page.goto('/settings/add-data-source/file-server');
+
+  const row = page.getByRole('row', { name: /fs-update\.lab\.lepide\.test/ });
+  const update = async () => {
+    await row.locator('label.lf-check').click();
+    await page.getByRole('button', { name: 'Update agent' }).click();
+    await expect(page.getByText('Agent update started on 1 file server').last()).toBeVisible();
+    await expect(row.getByText('In progress')).toBeVisible();
+  };
+  await expect(row.getByText('Installed', { exact: true })).toBeVisible();
+
+  await update();
+  await collector.answer(await collector.updateCommand(), 'failed', { reason: 'update.package_rejected' });
+  await expect(row.getByText('Failed', { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(`The agent on ${host} was not updated`)).toBeVisible();
+  await expect(row.locator('[data-tip^="The collector refused the update package"]')).toBeVisible();
+
+  await update();
+  const sent = await collector.updateCommand();
+  expect(await collector.packageMatches(sent)).toBe(true);
+  await collector.heartbeat('0.9.0', { status: 'installing', error: null });
+  await collector.answer(sent, 'completed', { status: 'installing' });
+  await collector.heartbeat('1.0.0');
+  await expect(row.getByText('Installed', { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(`The agent on ${host} is up to date`)).toBeVisible();
+
+  await row.locator('label.lf-check').click();
+  await page.getByRole('button', { name: 'Update agent' }).click();
+  await page.getByRole('button', { name: 'View details' }).last().click();
+  await expect(page.getByRole('dialog').getByText('Already up to date')).toBeVisible();
+  await page.keyboard.press('Escape');
 });
 
 test('TC-SETTINGS-ADD-DATA-SOURCE-FILE-SERVER-RULES-01, 03 and 05 a policy and an exclude rule are added, disabled and deleted', async () => {

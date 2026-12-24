@@ -63,12 +63,66 @@ public sealed class CollectorInstallerTests : IDisposable
     [Fact]
     public void The_service_runs_as_its_own_account_starts_delayed_and_restarts_after_a_minute()
     {
-        var service = Assert.Single(Rows("SELECT `Name`, `DisplayName`, `StartType`, `StartName`, `Password` FROM `ServiceInstall`", 5));
+        var services = Rows("SELECT `Name`, `DisplayName`, `StartType`, `StartName`, `Password` FROM `ServiceInstall`", 5);
+        Assert.Equal(["LepideCollector", "LepideCollectorUpdater"], services.Select(s => s[0]).Order());
+        var service = services.Single(s => s[0] == "LepideCollector");
         Assert.Equal(["LepideCollector", "Lepide Collector", "2", @"NT SERVICE\LepideCollector", ""], service);
         // 3: SERVICE_CONFIG_DELAYED_AUTO_START
         Assert.Equal(["LepideCollector", "3", "1"], Assert.Single(Rows("SELECT `Name`, `ConfigType`, `Argument` FROM `MsiServiceConfig`", 3)));
         Assert.Equal(["LepideCollector", "restart", "60"],
             Assert.Single(Rows("SELECT `ServiceName`, `FirstFailureActionType`, `RestartServiceDelayInSeconds` FROM `Wix4ServiceConfig`", 3)));
+    }
+
+    [Fact]
+    public void The_updater_runs_as_local_system_only_when_the_collector_s_own_account_starts_it()
+    {
+        // 3: SERVICE_DEMAND_START. No account name: Local System.
+        var updater = Rows("SELECT `Name`, `StartType`, `StartName`, `Arguments`, `ServiceInstall` FROM `ServiceInstall`", 5).Single(s => s[0] == "LepideCollectorUpdater");
+        Assert.Equal(["LepideCollectorUpdater", "3", "", "updater"], updater[..4]);
+
+        var sddl = Assert.Single(Rows("SELECT `LockObject`, `Table`, `SDDLText` FROM `MsiLockPermissionsEx`", 3), r => r[1] == "ServiceInstall" && r[0] == updater[4])[2];
+        var rights = new System.Security.AccessControl.RawSecurityDescriptor(sddl).DiscretionaryAcl!.Cast<System.Security.AccessControl.CommonAce>()
+            .ToDictionary(a => a.SecurityIdentifier.Value, a => a.AccessMask);
+        // Start (0x10), query status (0x4) and read control for the collector's account, whose SID Windows makes from its name.
+        var hash = System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.Unicode.GetBytes("LEPIDECOLLECTOR"));
+        var collector = "S-1-5-80-" + string.Join('-', Enumerable.Range(0, 5).Select(i => BitConverter.ToUInt32(hash, i * 4)));
+        Assert.Equal(0x10 | 0x4, rights[collector]);
+        // Nobody else but Local System and administrators may start (0x10), change (0x2) or re-secure (0x40000, 0x80000) it.
+        const int dangerous = 0x10 | 0x2 | 0x40000 | 0x80000;
+        Assert.All(rights.Where(r => r.Key is not ("S-1-5-18" or "S-1-5-32-544") && r.Key != collector), r => Assert.Equal(0, r.Value & dangerous));
+    }
+
+    [Fact]
+    public void Its_manifest_is_signed_for_exactly_this_file_with_the_key_built_into_the_collector()
+    {
+        var manifest = Lepide.Packaging.PackageManifest.Parse(File.ReadAllText(Msi + ".json"))!;
+        Assert.Equal(Version, manifest.Version);
+        Assert.True(manifest.Describes(Msi));
+
+        var key = Convert.FromBase64String(ReleaseKeyIn(Path.Combine(Root, "artifacts", "installer", "collector", "Lepide.Collector.dll"))!);
+        Assert.True(manifest.IsSignedBy(key));
+        Assert.False((manifest with { Version = "9.9.9" }).IsSignedBy(key));
+    }
+
+    /// <summary>The release key the build put into the published collector, read without loading it.</summary>
+    private static string? ReleaseKeyIn(string assembly)
+    {
+        using var file = new System.Reflection.PortableExecutable.PEReader(File.OpenRead(assembly));
+        var reader = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(file);
+        foreach (var handle in reader.GetAssemblyDefinition().GetCustomAttributes())
+        {
+            var value = reader.GetBlobReader(reader.GetCustomAttribute(handle).Value);
+            if (value.Length > 4 && value.ReadUInt16() == 1 && value.ReadByte() == "LepideReleaseKey".Length)
+            {
+                value.Offset--;
+                if (value.ReadSerializedString() == "LepideReleaseKey")
+                {
+                    return value.ReadSerializedString();
+                }
+            }
+        }
+
+        return null;
     }
 
     [Fact]

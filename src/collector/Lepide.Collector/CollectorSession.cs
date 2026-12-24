@@ -5,6 +5,7 @@ using Lepide.Collector.Buffer;
 using Lepide.Collector.Commands;
 using Lepide.Collector.Settings;
 using Lepide.Collector.Transport;
+using Lepide.Collector.Update;
 
 namespace Lepide.Collector;
 
@@ -13,8 +14,11 @@ namespace Lepide.Collector;
 /// loop. The dispatcher is rebuilt whenever the configuration changes, because it holds the command keys and the sources assigned to this collector.
 /// </summary>
 public sealed class CollectorSession(CollectorSettings settings, HttpClient http, HttpCollectorServer server, Func<CollectorIdentity, CommandDispatcher> dispatcherFor, string version,
-    IReadOnlyList<(StreamBuffer Buffer, BatchUploader Uploader)>? lanes = null, Action<JsonObject>? onConfig = null, CollectorReport? report = null)
+    IReadOnlyList<(StreamBuffer Buffer, BatchUploader Uploader)>? lanes = null, Action<JsonObject>? onConfig = null, CollectorReport? report = null, UpdateTracker? updates = null)
 {
+    /// <summary>One heartbeat at a time: an update sends its own from the command loop.</summary>
+    private readonly SemaphoreSlim _heartbeat = new(1, 1);
+
     private CommandDispatcher _dispatcher = dispatcherFor(CollectorIdentityLoader.FromSettings(settings));
 
     public string? ConfigEtag { get; private set; }
@@ -25,15 +29,30 @@ public sealed class CollectorSession(CollectorSettings settings, HttpClient http
     /// <summary>Sends the heartbeat and, when the server's configuration differs from the one held, fetches it. Returns how many commands are waiting.</summary>
     public async Task<int> HeartbeatAsync(CancellationToken ct)
     {
+        await _heartbeat.WaitAsync(ct);
+        try
+        {
+            return await BeatAsync(ct);
+        }
+        finally
+        {
+            _heartbeat.Release();
+        }
+    }
+
+    private async Task<int> BeatAsync(CancellationToken ct)
+    {
+        var update = updates?.Current();
         var body = new JsonObject
         {
             ["version"] = version,
             ["capabilities"] = new JsonArray((report?.Capabilities ?? ["active_directory"]).Select(c => (JsonNode)c).ToArray()),
             ["bufferBytes"] = lanes?.Sum(l => l.Buffer.SizeBytes) ?? 0, ["bufferLimitBytes"] = 0,
-            ["configEtag"] = ConfigEtag, ["tamperSuspected"] = false, ["sources"] = report?.Sources(DateTimeOffset.UtcNow) ?? new JsonArray(),
+            ["configEtag"] = ConfigEtag, ["update"] = update, ["tamperSuspected"] = false, ["sources"] = report?.Sources(DateTimeOffset.UtcNow) ?? new JsonArray(),
         };
         using var response = await http.PostAsJsonAsync("heartbeat", body, ct);
         response.EnsureSuccessStatusCode();
+        updates?.Delivered(update);
         var reply = (await response.Content.ReadFromJsonAsync<JsonObject>(ct))!;
         if (reply["configEtag"]?.GetValue<string>() is { } etag && etag != ConfigEtag)
         {

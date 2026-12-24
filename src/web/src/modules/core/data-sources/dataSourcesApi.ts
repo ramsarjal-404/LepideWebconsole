@@ -100,7 +100,7 @@ export type Share = { name: string; path: string; localPath: string | null };
 
 export type Collector = { id: string; name: string; status: string; isCentral: boolean; capabilities: string[]; version: string | null; latestVersion: string };
 
-export type BulkResult = { id: string; status: 'succeeded' | 'failed'; error: string | null };
+export type BulkResult = { id: string; status: 'succeeded' | 'failed'; error: string | null; detail?: string | null };
 
 export type Job = { id: string; status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'; result: unknown; error: (Problem & { title?: string }) | null };
 

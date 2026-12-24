@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Lepide.Contracts.Platform;
 using Lepide.Core.Access;
+using Lepide.Core.Collection.DataSources;
 using Lepide.Core.Settings;
 using Lepide.Infrastructure.Api;
 using Lepide.Infrastructure.Configuration;
@@ -45,13 +46,15 @@ public static class CollectorsEndpoints
         group.MapGet("/installer", InstallerAsync).RequirePermission(CorePermissions.CollectorsManage)
             .Produces<Stream>(StatusCodes.Status200OK, "application/octet-stream").ProducesProblem(StatusCodes.Status404NotFound);
         group.MapGet("/{id:guid}", GetAsync).RequirePermission(CorePermissions.CollectorsView).Produces<CollectorItem>();
+        group.MapPost("/{id:guid}/update", UpdateAsync).RequirePermission(CorePermissions.CollectorsManage)
+            .Produces<JobAccepted>(StatusCodes.Status202Accepted).ProducesProblem(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status409Conflict);
         group.MapPost("/enrolment-tokens", CreateTokenAsync).RequirePermission(CorePermissions.CollectorsManage)
             .Produces<EnrolmentTokenCreated>(StatusCodes.Status201Created);
         group.MapDelete("/enrolment-tokens/{id:guid}", CancelTokenAsync).RequirePermission(CorePermissions.CollectorsManage)
             .Produces(StatusCodes.Status204NoContent);
     }
 
-    public static string InstallerFileName => $"LepideCollector-{ProductVersion.Current}-x64.msi";
+    public static string InstallerFileName => Lepide.Packaging.PackageManifest.FileNameOf(ProductVersion.Current);
 
     /// <summary>The SHA-256 of an enrolment token's text; the only form stored.</summary>
     public static byte[] HashToken(string token) => SHA256.HashData(Encoding.UTF8.GetBytes(token));
@@ -129,6 +132,23 @@ public static class CollectorsEndpoints
         }
 
         return Results.File(file, "application/octet-stream", InstallerFileName);
+    }
+
+    /// <summary>§4.1: asks an enrolled collector to update itself (§9.5). The outcome is the collector's <c>updateStatus</c>.</summary>
+    private static async Task<IResult> UpdateAsync(Guid id, TenantSession session, CollectorUpdates updates, Caller caller, CancellationToken ct)
+    {
+        await session.BeginAsync(ct);
+        var (jobId, refusal) = await updates.RequestAsync(id, caller.DisplayName, ct);
+        if (refusal is not null)
+        {
+            await session.RollbackAsync(ct);
+            return refusal.Code.StartsWith("not_found.", StringComparison.Ordinal)
+                ? ApiProblem.Create(StatusCodes.Status404NotFound, refusal.Code, "Not found", refusal.Detail)
+                : AccessData.Conflict(refusal.Code, refusal.Detail);
+        }
+
+        await session.CommitAsync(ct);
+        return Results.Json(new JobAccepted(jobId!.Value), statusCode: StatusCodes.Status202Accepted);
     }
 
     private static async Task<IResult> CreateTokenAsync(CreateEnrolmentTokenRequest body, TenantSession session, TenantContext tenant, ISettings settings,

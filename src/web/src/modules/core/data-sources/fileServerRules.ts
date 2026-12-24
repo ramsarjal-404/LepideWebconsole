@@ -94,6 +94,7 @@ export function skipReason(command: BulkCommand, row: FileServerSource): string 
     case 'update_agent':
       if (fs.agentStatus === 'not_installed' || fs.agentStatus === 'enrolling') return 'No agent is installed';
       if (fs.agentStatus === 'offline') return 'The collector is offline';
+      if (fs.agentStatus === 'updating') return 'Already being updated';
       return null;
     case 'remove':
       return null;
@@ -108,6 +109,20 @@ const DONE: Record<BulkCommand, [string, string]> = {
   update_agent: ['Agent update started on', 'updated'],
 };
 
+/** A reason only the server knows, such as the versions: in the words of §2.3 where it has them. */
+function serverReason(detail: string | null | undefined): string {
+  if (detail === 'The collector is already up to date.') return 'Already up to date';
+  return detail ? detail.replace(/\.$/, '') : 'Not applicable to this file server';
+}
+
+/** §2.3: the updates that ended between two loads of the list, for the toast to whoever is still here. */
+export function finishedUpdates(before: FileServerSource[], after: FileServerSource[]): { host: string; failed: string | null }[] {
+  const updating = new Set(before.filter((r) => r.fileServer.agentStatus === 'updating').map((r) => r.id));
+  return after
+    .filter((r) => updating.has(r.id) && ['installed', 'update_failed'].includes(r.fileServer.agentStatus))
+    .map(({ fileServer: fs }) => ({ host: fs.host, failed: fs.agentStatus === 'update_failed' ? (fs.agentStatusDetail ?? 'The agent could not be updated.') : null }));
+}
+
 export type BulkLine = { host: string; outcome: 'succeeded' | 'skipped' | 'failed'; reason: string | null };
 
 /**
@@ -120,8 +135,9 @@ export function bulkReport(command: BulkCommand, rows: FileServerSource[], resul
     const row = byId.get(r.id);
     const host = row?.fileServer.host ?? r.id;
     if (r.status === 'succeeded') return { host, outcome: 'succeeded', reason: null };
-    if (r.error === 'conflict.state') return { host, outcome: 'skipped', reason: (row && skipReason(command, row)) ?? 'Not applicable to this file server' };
+    if (r.error === 'conflict.state') return { host, outcome: 'skipped', reason: (row && skipReason(command, row)) ?? serverReason(r.detail) };
     if (r.error === 'not_found.data_source') return { host, outcome: 'failed', reason: 'The file server no longer exists' };
+    if (r.error === 'not_found.collector_installer' && r.detail) return { host, outcome: 'failed', reason: r.detail };
     return { host, outcome: 'failed', reason: 'The change could not be made' };
   });
   const ok = lines.filter((l) => l.outcome === 'succeeded').length;

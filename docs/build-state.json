@@ -170,7 +170,7 @@
       "openItems": [
         "reconcile scan after a rejected state batch or a sequence gap (needs core.scan.run and collector commands); TC-COLL-06d asserts the rejection and the health event only",
         "ingestion_gap warning for a missing events sequence after 10 minutes; resource path recompute for moved directory units (TC-COLL-08); core.ingestion.reprocess and the /ingestion endpoints (TC-COLL-06e)",
-        "still to build: shares endpoint (file servers, M4); bulk uninstall_agent and update_agent; ICollectorCommands for modules (module kinds); command results kept 30 days then pruned; collector handlers for detect_domain, check_native_auditing, scan_now (the server sends them; the collector does not answer yet) and the credentialRef in the discover_controllers payload is now sent",
+        "still to build: ICollectorCommands for modules (module kinds); command results kept 30 days then pruned; collector handlers for detect_domain, check_native_auditing, scan_now (the server sends them; the collector does not answer yet) and the credentialRef in the discover_controllers payload is now sent",
         "Active Directory connector still to do: lab run of the readers and SourceRunner (not unit tested); the 10-hour 4624 look-back query for fromIp/fromHost (the mapper takes the lookup but the reader does not supply it yet); restart keeps no in-memory previous minute, so a group that began in the last minute before a restart can be reported twice; buffer_high and buffer_lost health records and the buffer cap; certificate renewal; Security log size check (security_log_too_small) and the hourly native auditing evaluation from the reader; manages edges (manager, managedBy) have no stream in schema version 1; the lab replay of recorded pages and logs",
         "the collector does not yet send per-source state (collecting, unreachable, credential_rejected, access_denied, paused_buffer_full) in its heartbeat, so the server rules for them are tested with a fake collector only; the collector's heartbeat must carry it; also not yet raised: native_auditing_not_enabled/unconfirmed, security_log_too_small, domain_controller_unreachable, collector_update_required, collector_certificate_expiring, scan-run health notices; notifications (§9.13) are not built",
         "notifications still to build: INotificationSender/INotifications/INotificationLog for modules (TC-COLL-21), webhook and syslog destinations with the outbound destination guard (M7, TC-COLL-22), the notification event type registry for other modules, the notification_event_types mirror table, notifications_sent retention, the email test uses the saved settings only through the fake in tests; real SMTP is lab-verified"
@@ -246,10 +246,17 @@
         "D-M4-45: development and lab MSIs are signed with a self-signed test certificate the build makes in artifacts/dev/signing (agreed by Ram, 2026-12-24). A release needs the certificate of A-04 (build-collector-installer.ps1 -CertificateThumbprint).",
         "D-M4-46: the changes to the machine are made by Lepide.Collector.exe setup configure/unconfigure, called by the installer; the token goes by hidden property and standard input. A data folder not owned by administrators, Local System or the service is refused.",
         "D-M4-47: uninstalling removes %ProgramData%\\Lepide\\Collector (it holds the private key) and the rights given on a file server; an upgrade keeps both. Installing again over an enrolled collector takes the new address and server thumbprint and ignores the token (9.2 items 6 and 9).",
-        "D-M4-48: a collector that cannot reach the server to enrol tries again every minute; a refused token is final."
+        "D-M4-48: a collector that cannot reach the server to enrol tries again every minute; a refused token is final.",
+        "D-M4-49: the updater of 9.5 step 4 is a second service of the same program, LepideCollectorUpdater (Local System, started on demand), not a separate Lepide.Collector.Updater.exe: the collector's own account cannot install software. The collector's account may start and query it, nothing else.",
+        "D-M4-50: the updater trusts nothing the collector gives it. It works in %ProgramFiles%\\Lepide\\Updater, checks the signed statement before copying the package there, checks the copy (size, hash, signature, newer version, publisher on a release), and installs that copy. Local System writes nothing into the collector's data folder.",
+        "D-M4-51: the Ed25519 signature covers version, hash and size together (an old installer cannot be sent as a new one). It lies in <msi>.json, is kept in collector_packages, and reaches the collector in the header X-Lepide-Package-Signature of GET /packages/{version}, because 9.3 fixes the command's payload.",
+        "D-M4-52: the release key's public half is compiled in by build-collector-installer.ps1 only; any other build refuses every update. Development uses a key of its own in artifacts/dev/signing (A-COLL-12). A build with a real certificate stops unless it is given the real release key.",
+        "D-M4-53: GET /packages/{version} answers only a collector that is being updated to that version. Automatic update does not repeat an update to the same version that failed. The central collector is refused: it is updated with the server.",
+        "D-M4-54: POST /collectors/{id}/update answers with the job core.collector.update, which sends the command; the outcome is the collector's updateStatus. Bulk results gained detail, so the console can say Already up to date. The update_finished event also carries collectorName and detail, for the notification.",
+        "D-M4-55: Uninstall agent on a row without an agent now answers failed with conflict.state, as the screen specification 2.3 says (it answered skipped)."
       ],
       "openItems": [
-        "bulk update_agent still answers 422 \"not available yet\": it needs collector self-update from a signed package (core-collection.md 9.6), not built",
+        "Update agent has never run for real: the updater service, its permissions, msiexec, the restart and a rollback need the lab (two builds with different versions, made with the same key in artifacts/dev/signing).",
         "Lab fixtures for the file server (A-14, TC-COLL-12): WindowsFileServerEnvironment, NetShareEnum, AclReader and the Security log reads are verified only in the lab (Hyper-V lab, M2 lab item).",
         "Moved and renamed folders are not yet sent as resources records when their event is processed (§9.9.3 step 8 second sentence); the weekly reconcile and Scan now bring them up to date.",
         "A child resource whose parent is unknown is not given the source's root (9.7.3 step 3); it is attached when the parent arrives.",
@@ -259,7 +266,6 @@
         "BlastRadius.bySensitivity is null until classification results exist (Identify module).",
         "The collector MSI has never been installed: it must not be on the build machine. For the lab: install, first start and enrolment, delayed start, restart after a failure, the file server rights, folder permissions, upgrade, failed upgrade, running it again, uninstall; on Windows Server 2016 too (A-COLL-16).",
         "Collector 9.1 not built: rolling log files, and the check of its own signatures at start (tamperSuspected). 9.6 not built: a revoked collector does not delete its certificate, so it must be uninstalled before it is installed with a new token.",
-        "The server serves the MSI from its packages folder by name; it does not fill collector_packages (hash, Ed25519 signature) yet. That comes with Update agent.",
         "Add data source › Active Directory route (/settings/add-data-source/active-directory) is M2 and not built; its tile leads to Page not found.",
         "GT-02 and GT-03 (M4 exit) are written and wait for the Hyper-V lab (hard stop: IT's permission to enable Hyper-V, then Windows Server installed on dc01 and fs01). M4 cannot close until both pass with evidence.",
         "LabAccessCheck.psm1, build-shares.ps1 and run-file-changes.ps1 parse but have not run: they refuse to run outside the lab (Assert-InsideLab).",
@@ -283,17 +289,17 @@
   },
   "lastGate": {
     "at": "2026-12-24",
-    "commit": "M4 phase 10 collector installer",
+    "commit": "M4 phase 11 Update agent",
     "stages": {
       "restore": "passed",
       "lint": "passed",
       "build": "passed",
-      "unit": "370 passed (web 100)",
-      "architecture": "30 passed",
-      "integration": "264 passed, run as four parallel parts (Category=Lab excluded: GT-02 and GT-03 need the lab)",
+      "unit": "390 passed (web 102)",
+      "architecture": "31 passed",
+      "integration": "272 passed, run as four parts, two at a time (Category=Lab excluded: GT-02 and GT-03 need the lab)",
       "contract": "1 passed",
-      "installer": "17 passed (package contents and refusals; never installed: install, upgrade and uninstall need the lab)",
-      "e2e": "38 passed",
+      "installer": "19 passed (package contents and refusals; never installed: install, upgrade and uninstall need the lab)",
+      "e2e": "39 passed",
       "deploy": "passed",
       "performance": "not rerun for this commit; last run at b1d67b3: 2 passed (refresh 462 s of 700 s; slowest read 434 ms of 500 ms)"
     }

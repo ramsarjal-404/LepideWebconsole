@@ -375,6 +375,12 @@
           "Lepide.Collector.ActiveDirectory": "[1.0.0, )"
         }
       },
+      "lepide.packaging": {
+        "type": "Project",
+        "dependencies": {
+          "BouncyCastle.Cryptography": "[2.6.2, )"
+        }
+      },
       "System.Diagnostics.EventLog": {
         "type": "CentralTransitive",
         "requested": "[10.0.15, )",

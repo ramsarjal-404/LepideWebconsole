@@ -297,7 +297,7 @@ public static partial class DataSourcesEndpoints
         if (parts[0] != "windows_file_server" || parts[2].Length == 0)
         {
             await session.RollbackAsync(ct);
-            return ("skipped", "No agent is installed");
+            return ("failed", "conflict.state");
         }
 
         var now = time.GetUtcNow();

@@ -553,6 +553,7 @@
           "Lepide.Classification": "[1.0.0, )",
           "Lepide.Collector.ActiveDirectory": "[1.0.0, )",
           "Lepide.Collector.FileServer": "[1.0.0, )",
+          "Lepide.Packaging": "[1.0.0, )",
           "Microsoft.Data.Sqlite": "[10.0.15, )",
           "Microsoft.Extensions.Hosting": "[10.0.15, )",
           "Microsoft.Extensions.Hosting.WindowsServices": "[10.0.15, )",
@@ -580,6 +581,7 @@
         "dependencies": {
           "Lepide.Contracts": "[1.0.0, )",
           "Lepide.Infrastructure": "[1.0.0, )",
+          "Lepide.Packaging": "[1.0.0, )",
           "MailKit": "[4.18.2, )",
           "Npgsql": "[10.0.4, )",
           "Otp.NET": "[1.4.1, )",
@@ -599,6 +601,12 @@
           "Otp.NET": "[1.4.1, )",
           "Serilog.AspNetCore": "[10.0.0, )",
           "System.Security.Cryptography.ProtectedData": "[10.0.0, )"
+        }
+      },
+      "lepide.packaging": {
+        "type": "Project",
+        "dependencies": {
+          "BouncyCastle.Cryptography": "[2.6.2, )"
         }
       },
       "BouncyCastle.Cryptography": {
