@@ -42,6 +42,18 @@ public static partial class DataSourcesEndpoints
         return string.Equals(First(machine.Trim()), First(host.Trim()), StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>What is wrong with a remote-mode account (screen §2.4), or null: it must be a domain account, not one of the file server's own.</summary>
+    private static string? FileServerAccountError(string account, string host)
+    {
+        var slash = account.IndexOf('\\');
+        if (slash > 0 && DownLevelAccount.IsMatch(account) && IsHost(host) && string.Equals(account[..slash], host.Split('.')[0], StringComparison.OrdinalIgnoreCase))
+        {
+            return "Use a domain account. A file server in a workgroup needs its own collector.";
+        }
+
+        return UpnAccount.IsMatch(account) || DownLevelAccount.IsMatch(account) ? null : "Enter the account as user@domain or DOMAIN\\user.";
+    }
+
     private static async Task<Dictionary<string, string[]>> ValidateFileServerAsync(CreateDataSourceRequest body, TenantSession session, bool forCreate, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
@@ -73,14 +85,9 @@ public static partial class DataSourcesEndpoints
             if (!errors.ContainsKey("collector") && !IsOnHost(machine, host))
             {
                 var account = body.Account?.Trim() ?? "";
-                var slash = account.IndexOf('\\');
-                if (slash > 0 && DownLevelAccount.IsMatch(account) && IsHost(host) && string.Equals(account[..slash], host.Split('.')[0], StringComparison.OrdinalIgnoreCase))
+                if (FileServerAccountError(account, host) is { } wrong)
                 {
-                    errors["account"] = ["Use a domain account. A file server in a workgroup needs its own collector."];
-                }
-                else if (!UpnAccount.IsMatch(account) && !DownLevelAccount.IsMatch(account))
-                {
-                    errors["account"] = ["Enter the account as user@domain or DOMAIN\\user."];
+                    errors["account"] = [wrong];
                 }
 
                 if (string.IsNullOrEmpty(body.Password) || body.Password.Length > 256)
@@ -275,7 +282,7 @@ public static partial class DataSourcesEndpoints
     }
 
     /// <summary>Bulk <c>uninstall_agent</c> for one source: (status, error) as the bulk result reports it.</summary>
-    private static async Task<(string Status, string? Error)> UninstallAgentAsync(Guid id, TenantSession session, Caller caller, TimeProvider time, CancellationToken ct)
+    private static async Task<(string Status, string? Error)> UninstallAgentAsync(Guid id, TenantSession session, Caller caller, CollectorConfigService configs, TimeProvider time, CancellationToken ct)
     {
         await session.BeginAsync(ct);
         var row = await session.ScalarAsync<string>(
@@ -307,6 +314,7 @@ public static partial class DataSourcesEndpoints
             session.Publish("core.data_source.status_changed.v1", new { dataSourceId = id, status = "stopped", previous = parts[1] }, "data_source", id.ToString());
         }
 
+        await configs.RefreshForSourceAsync(id, Guid.Parse(parts[2]), ct);
         session.Append(new AuditEntry("core.data_source.agent_uninstalled", $"{caller.DisplayName} uninstalled the agent from {parts[3]}", TargetKind: "data_source",
             TargetId: id.ToString(), TargetName: parts[3]));
         await session.CommitAsync(ct);

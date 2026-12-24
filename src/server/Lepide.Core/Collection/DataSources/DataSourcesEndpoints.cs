@@ -52,9 +52,9 @@ public static partial class DataSourcesEndpoints
         group.MapPatch("/{id:guid}", UpdateAsync).RequirePermission(CorePermissions.DataSourcesManage);
         group.MapDelete("/{id:guid}", RemoveAsync).RequirePermission(CorePermissions.DataSourcesManage).Produces(StatusCodes.Status204NoContent);
         group.MapPost("/{id:guid}/test-connection", TestSavedAsync).RequirePermission(CorePermissions.DataSourcesManage).NoAuditEntry("changes nothing (core.md 9.11)").Produces<JobAccepted>(StatusCodes.Status202Accepted);
-        group.MapPost("/{id:guid}/start", (Guid id, TenantSession session, Caller caller, TimeProvider time, CancellationToken ct) => StartStopAsync(id, true, session, caller, time, ct))
+        group.MapPost("/{id:guid}/start", (Guid id, TenantSession session, Caller caller, CollectorConfigService configs, TimeProvider time, CancellationToken ct) => StartStopAsync(id, true, session, caller, configs, time, ct))
             .RequirePermission(CorePermissions.DataSourcesManage);
-        group.MapPost("/{id:guid}/stop", (Guid id, TenantSession session, Caller caller, TimeProvider time, CancellationToken ct) => StartStopAsync(id, false, session, caller, time, ct))
+        group.MapPost("/{id:guid}/stop", (Guid id, TenantSession session, Caller caller, CollectorConfigService configs, TimeProvider time, CancellationToken ct) => StartStopAsync(id, false, session, caller, configs, time, ct))
             .RequirePermission(CorePermissions.DataSourcesManage);
         group.MapGet("/{id:guid}/domain-controllers", ControllersAsync).RequirePermission(CorePermissions.DataSourcesView);
         group.MapGet("/{id:guid}/shares", SharesAsync).RequirePermission(CorePermissions.DataSourcesView);
@@ -362,11 +362,8 @@ public static partial class DataSourcesEndpoints
             return AccessData.Conflict("conflict.duplicate", "Another data source of this kind has this name.");
         }
 
-        if (body.PolicyId is not null && await session.ScalarAsync<Guid?>("select collector_id from core.data_sources where id = $1", ct, id) is { } collectorId)
-        {
-            // §9.10 "Taking effect": the collector's next heartbeat sees a new entity tag and fetches the new filters.
-            await configs.RefreshAsync(collectorId, ct);
-        }
+        // §9.10 "Taking effect": the collector's next heartbeat sees a new entity tag and fetches the new filters and audit options.
+        await configs.RefreshForSourceAsync(id, null, ct);
 
         var shown = name ?? parts[2];
         session.Append(new AuditEntry("core.data_source.updated", $"{caller.DisplayName} changed the data source {shown}", TargetKind: "data_source",
@@ -377,7 +374,7 @@ public static partial class DataSourcesEndpoints
         return await GetAsync(id, session, ct);
     }
 
-    private static async Task<IResult> StartStopAsync(Guid id, bool start, TenantSession session, Caller caller, TimeProvider time, CancellationToken ct)
+    private static async Task<IResult> StartStopAsync(Guid id, bool start, TenantSession session, Caller caller, CollectorConfigService configs, TimeProvider time, CancellationToken ct)
     {
         await session.BeginAsync(ct);
         var row = await session.ScalarAsync<string>("select status || ':' || name from core.data_sources where id = $1 and removed_at is null for update", ct, id);
@@ -406,6 +403,7 @@ public static partial class DataSourcesEndpoints
             await new SourceHealth(session, time).ClearAllAsync(id, "stopped_by_user", ct);
         }
 
+        await configs.RefreshForSourceAsync(id, null, ct);
         session.Append(new AuditEntry(start ? "core.data_source.started" : "core.data_source.stopped",
             $"{caller.DisplayName} {(start ? "started" : "stopped")} collection from {name}", TargetKind: "data_source", TargetId: id.ToString(), TargetName: name));
         session.Publish("core.data_source.status_changed.v1", new { dataSourceId = id, status = start ? "configuring" : "stopped", previous = status }, "data_source", id.ToString());
@@ -417,17 +415,19 @@ public static partial class DataSourcesEndpoints
     /// §4.2 <c>DELETE</c>: collection stops, the secret, checkpoints and detail rows go, the source's identities and resources are marked
     /// deleted and their edges closed. The row stays (marked removed) because they keep pointing at it; audit events stay until retention.
     /// </summary>
-    private static async Task<IResult> RemoveAsync(Guid id, TenantSession session, ISecretVault vault, Caller caller, TimeProvider time, CancellationToken ct)
+    private static async Task<IResult> RemoveAsync(Guid id, TenantSession session, ISecretVault vault, Caller caller, CollectorConfigService configs, TimeProvider time, CancellationToken ct)
     {
         await session.BeginAsync(ct);
-        var row = await session.ScalarAsync<string>("select coalesce(secret_ref, '') || '|' || name from core.data_sources where id = $1 and removed_at is null for update", ct, id);
+        var row = await session.ScalarAsync<string>("select coalesce(secret_ref, '') || '|' || coalesce(collector_id::text, '') || '|' || name from core.data_sources where id = $1 and removed_at is null for update", ct, id);
         if (row is null)
         {
             await session.RollbackAsync(ct);
             return SourceNotFound();
         }
 
-        var (secret, name) = (row[..row.IndexOf('|')], row[(row.IndexOf('|') + 1)..]);
+        var parts = row.Split('|', 3);
+        var (secret, name) = (parts[0], parts[2]);
+        Guid? collectorId = Guid.TryParse(parts[1], out var assigned) ? assigned : null;
         var now = time.GetUtcNow();
         // A collector installed for a removed file server is revoked; an unused install token is cancelled.
         await ReleaseAgentAsync(session, id, caller, now, ct);
@@ -460,6 +460,7 @@ public static partial class DataSourcesEndpoints
                 updated_at = $2, version = version + 1
             where id = $1
             """, ct, id, now, caller.UserId);
+        await configs.RefreshForSourceAsync(id, collectorId, ct);
         session.Append(new AuditEntry("core.data_source.removed", $"{caller.DisplayName} removed the data source {name}", TargetKind: "data_source",
             TargetId: id.ToString(), TargetName: name));
         session.Publish("core.data_source.removed.v1", new { dataSourceId = id }, "data_source", id.ToString());
@@ -505,7 +506,7 @@ public static partial class DataSourcesEndpoints
         return Results.Text(new JsonObject { ["items"] = items, ["nextCursor"] = null, ["total"] = items.Count }.ToJsonString(), "application/json");
     }
 
-    private static async Task<IResult> UpdateControllerAsync(Guid id, Guid controllerId, HttpContext http, TenantSession session, Caller caller, TimeProvider time, CancellationToken ct)
+    private static async Task<IResult> UpdateControllerAsync(Guid id, Guid controllerId, HttpContext http, TenantSession session, Caller caller, CollectorConfigService configs, TimeProvider time, CancellationToken ct)
     {
         // ipOverride distinguishes "absent" from null, so the body is read as JSON.
         JsonObject? body;
@@ -575,6 +576,7 @@ public static partial class DataSourcesEndpoints
             """, ct, controllerId, id, body["included"]?.GetValueKind() switch { JsonValueKind.True => true, JsonValueKind.False => false, _ => (bool?)null },
             body.ContainsKey("preferred"), body.ContainsKey("ipOverride"), ipOverride, now);
         await session.ExecuteAsync("update core.data_sources set updated_at = $2 where id = $1", ct, id, now);
+        await configs.RefreshForSourceAsync(id, null, ct);
         session.Append(new AuditEntry("core.domain_controller.updated", $"{caller.DisplayName} changed the domain controller {parts[1]} of {parts[2]}",
             TargetKind: "domain_controller", TargetId: controllerId.ToString(), TargetName: parts[1], Details: body.DeepClone().AsObject()));
         await session.CommitAsync(ct);

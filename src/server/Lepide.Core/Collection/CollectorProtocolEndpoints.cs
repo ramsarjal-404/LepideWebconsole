@@ -49,7 +49,7 @@ public static partial class CollectorProtocolEndpoints
     /// is the same 401. Signs the collector's certificate and marks the token used in one tenant transaction.
     /// </summary>
     private static async Task<IResult> EnrolAsync(EnrolRequest body, TenantSession session, TenantContext tenant, CollectorCertificateAuthority authority,
-        TimeProvider time, Commands.CommandSigner signer, CancellationToken ct)
+        TimeProvider time, Commands.CommandSigner signer, CollectorConfigService configs, ISecretVault vault, CancellationToken ct)
     {
         var token = body.Token ?? "";
         if (!TryParseToken(token, out var shortId) || shortId != tenant.Tenant.ShortId)
@@ -100,23 +100,34 @@ public static partial class CollectorProtocolEndpoints
                     updated_at = $7, row_version = row_version + 1
                 where id = $1
                 """, ct, collectorId, body.Machine.Trim(), body.Version, body.OsVersion, body.Capabilities ?? [], body.ServiceAccount, now);
+            string? replacedSecret = null;
             if (sourceId is { } source)
             {
+                // A file server read remotely until now: its account is no longer needed, and the collector that read it lets go of it.
+                var before = (await session.ScalarAsync<string>("select coalesce(collector_id::text, '') || '|' || coalesce(secret_ref, '') from core.data_sources where id = $1 for update",
+                    ct, source))!.Split('|');
+                replacedSecret = before[1];
                 await session.ExecuteAsync(
                     """
-                    update core.data_sources set collector_id = $2, updated_at = $3, version = version + 1,
+                    update core.data_sources set collector_id = $2, secret_ref = null, collector_state = null, collector_state_detail = null, unreachable_beats = 0,
+                        updated_at = $3, version = version + 1,
                         status_detail = case when status_detail = $4 then null else status_detail end
                     where id = $1
                     """, ct, source, collectorId, now, DataSources.DataSourcesEndpoints.WaitingForCollector);
                 await session.ExecuteAsync(
-                    "update core.file_servers set agent_status = 'installed', agent_status_detail = null, installed_collector_id = $2, mode = 'local' where data_source_id = $1",
+                    "update core.file_servers set agent_status = 'installed', agent_status_detail = null, installed_collector_id = $2, mode = 'local', account_upn = null where data_source_id = $1",
                     ct, source, collectorId);
+                await configs.RefreshForSourceAsync(source, Guid.TryParse(before[0], out var previous) ? previous : null, ct);
             }
 
             session.Append(new AuditEntry("core.collector.enrolled", $"Collector {name} on {body.Machine.Trim()} enrolled", TargetKind: "collector",
                 TargetId: collectorId.ToString(), TargetName: name, Actor: AuditActor.Service("Collector")));
             session.Publish("core.collector.status_changed.v1", new { collectorId, status = "pending", enrolled = true }, "collector", collectorId.ToString());
             await session.CommitAsync(ct);
+            if (Guid.TryParse(replacedSecret, out var secret))
+            {
+                await vault.DeleteAsync(secret, ct);
+            }
 
             return Results.Ok(new EnrolResponse(collectorId, issued.CertificatePem, issued.CaCertificatePem, await signer.PublicKeysAsync(ct), HeartbeatSeconds, tenant.TenantId));
         }

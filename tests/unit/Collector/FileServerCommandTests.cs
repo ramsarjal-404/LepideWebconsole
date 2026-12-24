@@ -147,4 +147,45 @@ public sealed class FileServerCommandTests
         public Task<NativeAuditingFacts> ReadNativeAuditingAsync(string host, string mode, IReadOnlyList<ShareInfo> shares, CancellationToken ct) =>
             _inner.ReadNativeAuditingAsync(host, mode, shares, ct);
     }
+
+    [Fact]
+    public async Task Check_native_auditing_of_a_file_server_reads_its_audit_policy_and_only_a_remote_one_needs_the_credential()
+    {
+        var credentials = new CommandHandlerTests.FakeCredentials("Lab-Only-Secret-3");
+        var server = new Server();
+        var handler = new CheckNativeAuditingHandler(new CommandHandlerTests.AllGoodDirectory(), credentials, () => server);
+
+        var local = (JsonObject)(await handler.RunAsync(Command(new JsonObject { ["sourceKind"] = "windows_file_server", ["host"] = "fs01.corp.example.com", ["mode"] = "local" },
+            "check_native_auditing"), CancellationToken.None))!;
+        Assert.Equal("enabled", local["status"]!.GetValue<string>());
+        Assert.Empty(local["nativeAuditingDetail"]!["sharesWithoutAuditing"]!.AsArray());
+        Assert.Empty(credentials.Reads);
+
+        await handler.RunAsync(Command(new JsonObject
+        {
+            ["sourceKind"] = "windows_file_server", ["host"] = "fs01.corp.example.com", ["mode"] = "remote", ["account"] = "svc@corp.example.com", ["credentialRef"] = Guid.NewGuid().ToString(),
+        }, "check_native_auditing"), CancellationToken.None);
+        Assert.Equal(("svc@corp.example.com", "Lab-Only-Secret-3"), Assert.Single(server.Logons));
+    }
+
+    [Fact]
+    public async Task Scan_now_accepts_structure_and_permissions_for_a_file_server_and_refuses_identities()
+    {
+        var queue = new ScanRequestQueue();
+        var source = Guid.CreateVersion7();
+        CommandEnvelope Scan(params string[] kinds) => Command(new JsonObject
+        {
+            ["sourceKind"] = "windows_file_server",
+            ["scanRuns"] = new JsonObject(kinds.Select(k => KeyValuePair.Create(k, (JsonNode?)Guid.CreateVersion7().ToString()))),
+        }, "scan_now") with { DataSourceId = source };
+
+        var result = (JsonObject)(await new ScanNowHandler(queue).RunAsync(Scan("structure", "permissions"), CancellationToken.None))!;
+
+        Assert.Equal(2, result["accepted"]!.GetValue<int>());
+        Assert.True(queue.TryTake(source, out var first));
+        Assert.Equal("structure", first!.Kind);
+        Assert.True(queue.TryTake(source, out var second));
+        Assert.Equal("permissions", second!.Kind);
+        await Assert.ThrowsAsync<CommandFailedException>(() => new ScanNowHandler(queue).RunAsync(Scan("identities"), CancellationToken.None));
+    }
 }

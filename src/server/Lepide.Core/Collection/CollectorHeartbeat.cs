@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Lepide.Contracts.Platform;
 using Lepide.Infrastructure.Api;
 using Lepide.Infrastructure.Collection;
 using Lepide.Infrastructure.Data;
@@ -32,7 +33,7 @@ public static partial class CollectorProtocolEndpoints
         collector.MapGet("/credentials/{reference}", CredentialAsync).RequireCollector();
     }
 
-    private static async Task<IResult> HeartbeatAsync(HeartbeatRequest body, TenantSession session, CollectorCaller caller, TimeProvider time, CancellationToken ct)
+    private static async Task<IResult> HeartbeatAsync(HeartbeatRequest body, TenantSession session, CollectorCaller caller, IJobScheduler scheduler, TimeProvider time, CancellationToken ct)
     {
         var collectorId = caller.CollectorId!.Value;
         var now = time.GetUtcNow();
@@ -69,6 +70,12 @@ public static partial class CollectorProtocolEndpoints
         if (previous != "online")
         {
             session.Publish("core.collector.status_changed.v1", new { collectorId, status = "online", previous }, "collector", collectorId.ToString());
+            if (previous == "pending" && await session.ScalarAsync<Guid?>(
+                    "select f.data_source_id from core.file_servers f join core.data_sources s on s.id = f.data_source_id where f.installed_collector_id = $1 and s.removed_at is null", ct, collectorId) is { } installedOn)
+            {
+                // §9.9.6: a local-mode file server is saved before its collector exists, so its test runs now that the collector can answer.
+                await scheduler.EnqueueAsync(DataSources.DataSourceJobs.TestType, new System.Text.Json.Nodes.JsonObject { ["dataSourceId"] = installedOn.ToString() }, $"test:{installedOn}", ct);
+            }
         }
 
         var waiting = await session.ScalarAsync<long>(

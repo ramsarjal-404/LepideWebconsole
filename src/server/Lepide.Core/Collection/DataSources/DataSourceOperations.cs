@@ -120,7 +120,7 @@ public static partial class DataSourcesEndpoints
 
     // ---- Bulk ----
 
-    private static async Task<IResult> BulkAsync(BulkRequest body, TenantSession session, ISecretVault vault, Caller caller, TimeProvider time, CancellationToken ct)
+    private static async Task<IResult> BulkAsync(BulkRequest body, TenantSession session, ISecretVault vault, Caller caller, CollectorConfigService configs, TimeProvider time, CancellationToken ct)
     {
         if (body.Command is null || !BulkCommands.Contains(body.Command))
         {
@@ -148,16 +148,16 @@ public static partial class DataSourcesEndpoints
         {
             if (body.Command == "uninstall_agent")
             {
-                var (state, error) = await UninstallAgentAsync(id, session, caller, time, ct);
+                var (state, error) = await UninstallAgentAsync(id, session, caller, configs, time, ct);
                 results.Add(new JsonObject { ["id"] = id.ToString(), ["status"] = state, ["error"] = error });
                 continue;
             }
 
             var outcome = body.Command switch
             {
-                "start" => await StartStopAsync(id, true, session, caller, time, ct),
-                "stop" => await StartStopAsync(id, false, session, caller, time, ct),
-                _ => await RemoveAsync(id, session, vault, caller, time, ct),
+                "start" => await StartStopAsync(id, true, session, caller, configs, time, ct),
+                "stop" => await StartStopAsync(id, false, session, caller, configs, time, ct),
+                _ => await RemoveAsync(id, session, vault, caller, configs, time, ct),
             };
             var status = (outcome as IStatusCodeHttpResult)?.StatusCode ?? StatusCodes.Status200OK;
             results.Add(new JsonObject
@@ -246,7 +246,7 @@ public static partial class DataSourcesEndpoints
 }
 
 /// <summary>The jobs behind detect domain, native auditing check, controller rescan and scan now: each sends one command and records what comes back.</summary>
-public sealed class DataSourceCommandJob(TenantSession session, CollectorCommandQueue queue, TimeProvider time) : IJobHandler
+public sealed class DataSourceCommandJob(TenantSession session, CollectorCommandQueue queue, CollectorConfigService configs, TimeProvider time) : IJobHandler
 {
     public const string JobType = "core.data_source.command";
     public const string DetectDomain = "detect_domain";
@@ -278,19 +278,30 @@ public sealed class DataSourceCommandJob(TenantSession session, CollectorCommand
         var id = Guid.Parse(payload["dataSourceId"]!.GetValue<string>());
         await using var row = await session.CommandAsync(
             """
-            select s.collector_id, s.secret_ref, d.dns_name, d.account_upn from core.data_sources s join core.directory_domains d on d.data_source_id = s.id
-            where s.id = $1 and s.removed_at is null
+            select s.collector_id, s.secret_ref, coalesce(d.dns_name, f.host), coalesce(d.account_upn, f.account_upn), s.kind, f.mode
+            from core.data_sources s left join core.directory_domains d on d.data_source_id = s.id left join core.file_servers f on f.data_source_id = s.id
+            where s.id = $1 and s.removed_at is null and (d.data_source_id is not null or f.data_source_id is not null)
             """, ct, id);
         await using var reader = await row.ExecuteReaderAsync(ct);
-        if (!await reader.ReadAsync(ct) || reader.IsDBNull(0))
+        if (!await reader.ReadAsync(ct))
         {
             throw new JobFailedException(DataSourceJobs.Problem(404, "not_found.data_source", "Not found", "This data source no longer exists."));
         }
 
-        var (collectorId, secret, domainName, account) = (reader.GetGuid(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetString(2), reader.GetString(3));
+        if (reader.IsDBNull(0))
+        {
+            throw new JobFailedException(DataSourceJobs.Problem(409, "conflict.no_collector", "No collector", "Install the agent first."));
+        }
+
+        var (collectorId, secret, address, account, sourceKind) = (reader.GetGuid(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetString(2),
+            reader.IsDBNull(3) ? null : reader.GetString(3), reader.GetString(4));
+        var fileServer = sourceKind == "windows_file_server";
+        var mode = reader.IsDBNull(5) ? null : reader.GetString(5);
         await reader.DisposeAsync();
         Guid? credentialRef = Guid.TryParse(secret, out var parsed) ? parsed : null;
-        var connection = new JsonObject { ["domainName"] = domainName, ["account"] = account };
+        var connection = fileServer
+            ? new JsonObject { ["sourceKind"] = sourceKind, ["host"] = address, ["mode"] = mode, ["account"] = account }
+            : new JsonObject { ["sourceKind"] = sourceKind, ["domainName"] = address, ["account"] = account };
         if (credentialRef is { } reference)
         {
             connection["credentialRef"] = reference.ToString();
@@ -299,23 +310,26 @@ public sealed class DataSourceCommandJob(TenantSession session, CollectorCommand
         switch (kind)
         {
             case CheckNativeAuditing:
-                return await CheckAuditingAsync(id, collectorId, connection, credentialRef, ct);
+                return await CheckAuditingAsync(id, collectorId, fileServer, connection, credentialRef, ct);
+            case Rescan when fileServer:
+                throw new JobFailedException(DataSourceJobs.Problem(409, "conflict.state", "Not a domain", "A file server has no domain controllers."));
             case Rescan:
                 return await RescanAsync(id, collectorId, connection, credentialRef, ct);
             default:
-                return await ScanAsync(id, collectorId, payload, ct);
+                return await ScanAsync(id, collectorId, sourceKind, payload, ct);
         }
     }
 
-    private async Task<JsonNode?> CheckAuditingAsync(Guid id, Guid collectorId, JsonObject connection, Guid? credentialRef, CancellationToken ct)
+    private async Task<JsonNode?> CheckAuditingAsync(Guid id, Guid collectorId, bool fileServer, JsonObject connection, Guid? credentialRef, CancellationToken ct)
     {
         var result = await Send(collectorId, id, CheckNativeAuditing, connection, credentialRef, ct) as JsonObject
             ?? throw new JobFailedException(DataSourceJobs.Problem(502, "unavailable.collector_failed", "The check could not run", "The collector sent no answer."));
         var status = result["status"]?.GetValue<string>() is "enabled" or "not_enabled" ? result["status"]!.GetValue<string>() : "unknown";
         var checkedAt = time.GetUtcNow();
-        var detail = new JsonObject { ["detail"] = result["detail"]?.DeepClone() };
+        var detail = fileServer && result["nativeAuditingDetail"] is JsonObject found ? (JsonObject)found.DeepClone() : [];
+        detail["detail"] = result["detail"]?.DeepClone();
         await session.ExecuteAsync(
-            "update core.directory_domains set native_auditing = $2, native_auditing_checked_at = $3, native_auditing_detail = $4::jsonb where data_source_id = $1",
+            $"update core.{(fileServer ? "file_servers" : "directory_domains")} set native_auditing = $2, native_auditing_checked_at = $3, native_auditing_detail = $4::jsonb where data_source_id = $1",
             ct, id, status, checkedAt, detail.ToJsonString());
         return new JsonObject { ["status"] = status, ["detail"] = result["detail"]?.DeepClone(), ["checkedAt"] = checkedAt };
     }
@@ -349,10 +363,11 @@ public sealed class DataSourceCommandJob(TenantSession session, CollectorCommand
             hasPreferred |= preferNow;
         }
 
+        await configs.RefreshForSourceAsync(id, null, ct);
         return new JsonObject { ["found"] = found.Count, ["added"] = added };
     }
 
-    private async Task<JsonNode?> ScanAsync(Guid id, Guid collectorId, JsonNode payload, CancellationToken ct)
+    private async Task<JsonNode?> ScanAsync(Guid id, Guid collectorId, string sourceKind, JsonNode payload, CancellationToken ct)
     {
         var runs = new JsonObject();
         foreach (var kind in payload["scanKinds"]!.AsArray().Select(k => k!.GetValue<string>()))
@@ -364,7 +379,7 @@ public sealed class DataSourceCommandJob(TenantSession session, CollectorCommand
             runs[kind] = runId.ToString();
         }
 
-        await queue.EnqueueAsync(collectorId, id, Scan, new JsonObject { ["scanRuns"] = runs.DeepClone() }, null, ct);
+        await queue.EnqueueAsync(collectorId, id, Scan, new JsonObject { ["sourceKind"] = sourceKind, ["scanRuns"] = runs.DeepClone() }, null, ct);
         return new JsonObject { ["scanRuns"] = runs };
     }
 

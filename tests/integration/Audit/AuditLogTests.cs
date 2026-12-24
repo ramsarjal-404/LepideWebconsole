@@ -253,7 +253,7 @@ public sealed class AuditLogTests(ServerFixture server) : IClassFixture<ServerFi
         await Expect("POST /api/v1/data-sources/{id}/domain-controllers/rescan", () => admin.PostAsync($"/api/v1/data-sources/{sourceId}/domain-controllers/rescan"));
         await Expect("POST /api/v1/data-sources/{id}/scan", () => admin.PostAsync($"/api/v1/data-sources/{sourceId}/scan", new { kinds = new[] { "identities" } }));
         var connectionVersion = (await admin.JsonAsync(HttpMethod.Get, $"/api/v1/data-sources/{sourceId}")).GetProperty("version").GetInt32();
-        await Expect("PUT /api/v1/data-sources/{id}/connection", () => admin.PutAsync($"/api/v1/data-sources/{sourceId}/connection", new { account = "svc2@corp.example.com", version = connectionVersion }));
+        await Expect("PUT /api/v1/data-sources/{id}/connection", () => admin.PutAsync($"/api/v1/data-sources/{sourceId}/connection", new { account = "svc2@corp.example.com", password = "Lab-Only-Audit-Secret-24", version = connectionVersion }));
         await Expect("DELETE /api/v1/data-sources/{id}", () => admin.DeleteAsync($"/api/v1/data-sources/{sourceId}"));
 
         // File auditing.

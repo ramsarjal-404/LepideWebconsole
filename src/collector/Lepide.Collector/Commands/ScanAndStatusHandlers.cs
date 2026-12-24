@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net.NetworkInformation;
 using System.Text.Json.Nodes;
 using Lepide.Collector.ActiveDirectory;
+using Lepide.Collector.FileServer;
 
 namespace Lepide.Collector.Commands;
 
@@ -26,14 +27,27 @@ public sealed class DetectDomainHandler(IMachineDomain machine) : ICommandHandle
 
 /// <summary>
 /// <c>check_native_auditing</c> (§9.8.7): decided on evidence only. It is <c>enabled</c> when a change record from the last 24 hours is in the newest records
-/// of any controller's Security log, otherwise <c>unknown</c>; a domain is never <c>not_enabled</c>.
+/// of any controller's Security log, otherwise <c>unknown</c>; a domain is never <c>not_enabled</c>. A file server is decided by §9.9.7.
 /// </summary>
-public sealed class CheckNativeAuditingHandler(IDirectoryEnvironment directory, ICredentialReader credentials) : ICommandHandler
+public sealed class CheckNativeAuditingHandler(IDirectoryEnvironment directory, ICredentialReader credentials, Func<IFileServerEnvironment>? fileServers = null) : ICommandHandler
 {
     public string Kind => "check_native_auditing";
 
     public async Task<JsonNode?> RunAsync(CommandEnvelope command, CancellationToken ct)
     {
+        if (command.Payload["sourceKind"]?.GetValue<string>() == FileServerConnector.SourceType && fileServers is not null)
+        {
+            var environment = fileServers();
+            try
+            {
+                return await FileServerAsync(command, environment, ct);
+            }
+            finally
+            {
+                (environment as IDisposable)?.Dispose();
+            }
+        }
+
         if (command.Payload["domainName"]?.GetValue<string>() is not { Length: > 0 } domain || command.Payload["account"]?.GetValue<string>() is not { Length: > 0 } account
             || !Guid.TryParse(command.Payload["credentialRef"]?.GetValue<string>(), out var reference))
         {
@@ -66,6 +80,39 @@ public sealed class CheckNativeAuditingHandler(IDirectoryEnvironment directory, 
             ["detail"] = "Lepide has not yet seen a change record from this domain. If native auditing is not enabled, changes will be recorded without who made them. Follow the manual steps.",
         };
     }
+
+    private async Task<JsonNode?> FileServerAsync(CommandEnvelope command, IFileServerEnvironment environment, CancellationToken ct)
+    {
+        if (command.Payload["host"]?.GetValue<string>() is not { Length: > 0 } host)
+        {
+            throw new CommandFailedException("The command does not name the file server's host.");
+        }
+
+        var mode = command.Payload["mode"]?.GetValue<string>() == "local" ? "local" : "remote";
+        if (mode == "remote")
+        {
+            if (command.Payload["account"]?.GetValue<string>() is not { Length: > 0 } account || !Guid.TryParse(command.Payload["credentialRef"]?.GetValue<string>(), out var reference))
+            {
+                throw new CommandFailedException("The command does not name an account and a credential.");
+            }
+
+            var password = await credentials.ReadAsync(command.Id, reference, ct) ?? throw new CommandFailedException("The server did not release the credential for this check.");
+            if (await environment.ConnectIpcAsync(host, account, password, ct) == IpcLogon.Rejected)
+            {
+                throw new CommandFailedException($"{host} rejected this account or password.");
+            }
+        }
+
+        var listed = await environment.ListSharesAsync(host, ct) ?? throw new CommandFailedException($"{host} refused to list its shares to the collector.");
+        var shares = new ShareTable(host, listed).Shares;
+        var (status, detail) = NativeAuditing.Decide(mode, await environment.ReadNativeAuditingAsync(host, mode, shares, ct), shares.Count);
+        return new JsonObject
+        {
+            ["status"] = status,
+            ["detail"] = status == "unknown" ? $"Lepide has not yet seen a file-access record from {host}. Follow the manual steps if native auditing is not enabled." : NativeAuditing.Describe(detail),
+            ["nativeAuditingDetail"] = detail,
+        };
+    }
 }
 
 public sealed record ScanRequest(Guid ScanRunId, string Kind);
@@ -86,11 +133,12 @@ public sealed class ScanRequestQueue
 
 /// <summary>
 /// <c>scan_now</c> (§9.3): <c>{ scanRuns: { kind: scanRunId } }</c>. Active Directory reads identities and structure in the same directory scan, so each of
-/// those kinds is one full scan under its own run ID; it has no permissions to scan.
+/// those kinds is one full scan under its own run ID; it has no permissions to scan. A file server has structure and permissions scans and no identities.
 /// </summary>
 public sealed class ScanNowHandler(ScanRequestQueue queue) : ICommandHandler
 {
-    private static readonly string[] Supported = ["identities", "structure"];
+    private static readonly string[] Directory = ["identities", "structure"];
+    private static readonly string[] FileServer = ["structure", "permissions"];
 
     public string Kind => "scan_now";
 
@@ -101,12 +149,14 @@ public sealed class ScanNowHandler(ScanRequestQueue queue) : ICommandHandler
             throw new CommandFailedException("The command does not name a data source and its scans.");
         }
 
+        var fileServer = command.Payload["sourceKind"]?.GetValue<string>() == FileServerConnector.SourceType;
+        var supported = fileServer ? FileServer : Directory;
         var requests = new List<ScanRequest>();
         foreach (var (kind, id) in runs)
         {
-            if (!Supported.Contains(kind))
+            if (!supported.Contains(kind))
             {
-                throw new CommandFailedException($"Active Directory has no {kind} scan.");
+                throw new CommandFailedException($"{(fileServer ? "A file server" : "Active Directory")} has no {kind} scan.");
             }
 
             requests.Add(Guid.TryParse(id?.GetValue<string>(), out var runId) ? new ScanRequest(runId, kind) : throw new CommandFailedException("A scan has no run ID."));

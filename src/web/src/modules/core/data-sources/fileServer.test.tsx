@@ -324,6 +324,91 @@ describe('File servers (settings-add-data-source-file-server.md)', () => {
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
   });
 
+  const remote = () => server({ mode: 'remote', account: 'svc-files@lab.lepide.test' });
+  const job = (result: unknown, status = 'succeeded', error: unknown = null) => ({ id: 'j-1', status, result, error });
+  const openModify = async () => {
+    const boxes = await screen.findAllByRole('checkbox');
+    await userEvent.click(boxes[boxes.length - 1]!);
+    await userEvent.click(screen.getByRole('button', { name: 'Modify file server' }));
+    return screen.findByRole('dialog');
+  };
+  const modifyApi = (row: FileServerSource, more: Record<string, Handler> = {}) => ({
+    ...fileServerApi([row]),
+    'GET /api/v1/collectors': { items: [{ id: 'c-1', name: 'FS01', status: 'online', isCentral: true, capabilities: ['windows_file_server'], version: '1.0.0', latestVersion: '1.0.0' }], total: 1 },
+    ...more,
+  });
+
+  it('TC-SETTINGS-ADD-DATA-SOURCE-FILE-SERVER-08 saves a new password through the connection test and shows its error on the field', async () => {
+    let failing = true;
+    const calls = stubApi(
+      modifyApi(remote(), {
+        'PUT /api/v1/data-sources/fs-1/connection': () => json({ jobId: 'j-1' }, 202),
+        'GET /api/v1/jobs/j-1': () =>
+          failing
+            ? job(null, 'failed', { status: 422, code: 'validation.failed', detail: 'The connection test did not pass.', errors: { password: ['fs01 rejected this account or password.'] } })
+            : job({ dataSourceId: 'fs-1' }),
+      }),
+    );
+    render(<App initialPath="/settings/add-data-source/file-server" />);
+    const dialog = await openModify();
+    await userEvent.type(within(dialog).getByLabelText('Password'), 'Lab-Only-1');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    expect(await within(dialog).findByText('fs01 rejected this account or password.')).toBeInTheDocument();
+
+    failing = false;
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Changes saved')).toBeInTheDocument();
+    const sent = calls.filter((c) => c.method === 'PUT');
+    expect(sent).toHaveLength(2);
+    expect(await sent[1]!.clone().json()).toEqual({ account: 'svc-files@lab.lepide.test', password: 'Lab-Only-1', collectorId: 'c-1', version: 1 });
+  });
+
+  it('TC-SETTINGS-ADD-DATA-SOURCE-FILE-SERVER-08 opens Install agent when a remote file server gets its own collector', async () => {
+    const calls = stubApi(
+      modifyApi(remote(), {
+        'POST /api/v1/collectors/enrolment-tokens': {
+          id: 't', collectorId: 'c-9', token: 'x', expiresAt: '2026-12-16T09:00:00Z', installerUrl: '/api/v1/collectors/installer', installerFileName: 'LepideCollector.msi', installCommand: 'msiexec /i LepideCollector.msi',
+        },
+      }),
+    );
+    render(<App initialPath="/settings/add-data-source/file-server" />);
+    const dialog = await openModify();
+    await userEvent.click(within(dialog).getByRole('radio', { name: /Install a collector on this file server/ }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+
+    expect(await screen.findByText('msiexec /i LepideCollector.msi')).toBeInTheDocument();
+    expect(screen.queryByText('Changes saved')).not.toBeInTheDocument();
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+  });
+
+  it('TC-SETTINGS-ADD-DATA-SOURCE-FILE-SERVER-08 tests what was typed, and asks for the password when changed details have none', async () => {
+    const calls = stubApi(
+      modifyApi(remote(), {
+        'POST /api/v1/data-sources/test-connection': () => json({ jobId: 'j-1' }, 202),
+        'POST /api/v1/data-sources/fs-1/test-connection': () => json({ jobId: 'j-1' }, 202),
+        'GET /api/v1/jobs/j-1': job({ passed: true, checks: [{ status: 'passed', message: 'Found fs01.lab.lepide.test.' }] }),
+      }),
+    );
+    render(<App initialPath="/settings/add-data-source/file-server" />);
+    const dialog = await openModify();
+    const test = within(dialog).getByRole('button', { name: 'Test connection' });
+    await userEvent.click(test);
+    expect(await within(dialog).findByText('Found fs01.lab.lepide.test.')).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === 'POST').map((c) => new URL(c.url).pathname)).toEqual(['/api/v1/data-sources/fs-1/test-connection']);
+
+    const account = within(dialog).getByLabelText('Account');
+    await userEvent.clear(account);
+    await userEvent.type(account, 'svc-new@lab.lepide.test');
+    await userEvent.click(test);
+    expect(await within(dialog).findByText('Enter the password to test the changed details.')).toBeInTheDocument();
+
+    await userEvent.type(within(dialog).getByLabelText('Password'), 'Lab-Only-2');
+    await userEvent.click(test);
+    await waitFor(() => expect(calls.some((c) => new URL(c.url).pathname === '/api/v1/data-sources/test-connection')).toBe(true));
+    const body = await calls.find((c) => new URL(c.url).pathname === '/api/v1/data-sources/test-connection')!.clone().json();
+    expect(body).toEqual({ kind: 'windows_file_server', host: 'fs01.lab.lepide.test', collector: { mode: 'existing', id: 'c-1' }, account: 'svc-new@lab.lepide.test', password: 'Lab-Only-2' });
+  });
+
   it('TC-SETTINGS-ADD-DATA-SOURCE-FILE-SERVER-11 shows an Auditor no primary, no action items and no row menu', async () => {
     stubApi(fileServerApi([server()]), session(AUDITOR));
     render(<App initialPath="/settings/add-data-source/file-server" />);

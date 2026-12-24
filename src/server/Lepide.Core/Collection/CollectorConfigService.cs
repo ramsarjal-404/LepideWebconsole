@@ -122,6 +122,20 @@ public sealed class CollectorConfigService(TenantSession session, ISettings sett
         return built.Etag;
     }
 
+    /// <summary>
+    /// Refreshes the collector that reads a source, and <paramref name="previousCollectorId"/> when the source has just left it. Every change to
+    /// what a collector reads calls this in the same transaction: the heartbeat answers with the stored tag, so without it a running
+    /// collector keeps its old configuration.
+    /// </summary>
+    public async Task RefreshForSourceAsync(Guid sourceId, Guid? previousCollectorId, CancellationToken ct)
+    {
+        var current = await session.ScalarAsync<Guid?>("select collector_id from core.data_sources where id = $1", ct, sourceId);
+        foreach (var collector in new[] { current, previousCollectorId }.OfType<Guid>().Distinct())
+        {
+            await RefreshAsync(collector, ct);
+        }
+    }
+
     /// <summary>Refreshes every collector serving a file server under one of <paramref name="policyIds"/>.</summary>
     public async Task RefreshForPoliciesAsync(IEnumerable<Guid> policyIds, CancellationToken ct)
     {

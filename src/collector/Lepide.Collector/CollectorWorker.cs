@@ -71,7 +71,7 @@ public sealed partial class CollectorWorker(ILogger<CollectorWorker> logger, Col
         var session = new CollectorSession(settings, http, server, identity => new CommandDispatcher(identity, new InMemoryCompletedCommands(),
             [new ConnectionTestHandler(directoryEnvironment, server, machine, () => new WindowsFileServerEnvironment()), new DetectDomainHandler(new WindowsMachineDomain()),
                 new ListSharesHandler(new WindowsFileServerEnvironment()),
-                new CheckNativeAuditingHandler(directoryEnvironment, server), new ScanNowHandler(scans),
+                new CheckNativeAuditingHandler(directoryEnvironment, server, () => new WindowsFileServerEnvironment()), new ScanNowHandler(scans),
                 new RescanControllersHandler(directoryEnvironment, server, (controller, credential) => new ActiveDirectoryDiscoverySource(controller, credential))], new EmptyActionAllowList(), TimeProvider.System), Version, lanes, host.Apply, report);
         try
         {

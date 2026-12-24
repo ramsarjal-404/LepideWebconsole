@@ -114,6 +114,32 @@ public static class DataSourceJobs
             ["account"] = payload["account"]!.GetValue<string>(),
         };
 
+    /// <summary>The event of a saved file server whose connection test failed; it stays open until a test passes (D-M4-35).</summary>
+    public const string TestFailedEvent = "core_connection_test_failed";
+
+    /// <summary>
+    /// What a test of a saved file server leaves behind: on a pass what the server said about itself and its native auditing, and any earlier
+    /// failure cleared; on a failure the first check's message as an open event, which makes the source <c>failed</c>.
+    /// </summary>
+    public static async Task RecordFileServerTestAsync(TenantSession session, Ingestion.SourceHealth health, Guid id, JsonObject test, DateTimeOffset now, CancellationToken ct)
+    {
+        if (FailedFields(test) is { } errors)
+        {
+            await health.RaiseAsync(id, TestFailedEvent, "error", errors.First().Value![0]!.GetValue<string>(), "server", ct: ct);
+            return;
+        }
+
+        await health.ClearAsync(id, TestFailedEvent, ct: ct);
+        var auditing = (string?)test["nativeAuditing"] is "enabled" or "not_enabled" ? (string)test["nativeAuditing"]! : null;
+        await session.ExecuteAsync(
+            """
+            update core.file_servers set os_version = coalesce($2, os_version), domain_or_workgroup = coalesce($3, domain_or_workgroup),
+                native_auditing = coalesce($4, native_auditing), native_auditing_detail = case when $4 is null then native_auditing_detail else $5::jsonb end,
+                native_auditing_checked_at = $6
+            where data_source_id = $1
+            """, ct, id, (string?)test["server"]?["osVersion"], (string?)test["server"]?["domainOrWorkgroup"], auditing, test["nativeAuditingDetail"]?.ToJsonString(), now);
+    }
+
     public static Guid? CredentialRef(JsonNode payload) => Guid.TryParse(payload["credentialRef"]?.GetValue<string>(), out var reference) ? reference : null;
 
     public static AuditActor? Actor(JsonNode payload) => payload["actor"] is JsonObject actor
@@ -122,7 +148,7 @@ public static class DataSourceJobs
 }
 
 /// <summary><c>core.data_source.create</c>: tests the connection, then stores the secret, the source and its domain row in one transaction.</summary>
-public sealed class CreateDataSourceJob(TenantSession session, CollectorCommandQueue queue, ISecretVault vault, TimeProvider time) : IJobHandler
+public sealed class CreateDataSourceJob(TenantSession session, CollectorCommandQueue queue, ISecretVault vault, CollectorConfigService configs, TimeProvider time) : IJobHandler
 {
     public string Type => DataSourceJobs.CreateType;
 
@@ -180,6 +206,7 @@ public sealed class CreateDataSourceJob(TenantSession session, CollectorCommandQ
                 throw new JobFailedException(DataSourceJobs.Problem(409, "conflict.duplicate", "Conflict", "This domain is already a data source."));
             }
 
+            await configs.RefreshForSourceAsync(id, null, ct);
             session.Append(new AuditEntry("core.data_source.created", $"{(string?)actor?["name"] ?? "Someone"} added the data source {name}", TargetKind: "data_source",
                 TargetId: id.ToString(), TargetName: name,
                 Details: new JsonObject { ["kind"] = "active_directory", ["account"] = payload["account"]!.DeepClone(), ["collectorId"] = collectorId.ToString() },
@@ -264,6 +291,7 @@ public sealed class CreateDataSourceJob(TenantSession session, CollectorCommandQ
                 throw new JobFailedException(DataSourceJobs.Problem(409, "conflict.duplicate", "Conflict", "This file server is already added."));
             }
 
+            await configs.RefreshForSourceAsync(id, null, ct);
             session.Append(new AuditEntry("core.data_source.created", $"{actor?.Name ?? "Someone"} added the file server {name}", TargetKind: "data_source",
                 TargetId: id.ToString(), TargetName: name,
                 Details: new JsonObject { ["kind"] = "windows_file_server", ["mode"] = mode, ["account"] = account, ["collectorId"] = collectorId?.ToString(), ["policyId"] = payload["policyId"]!.DeepClone() },
@@ -303,7 +331,7 @@ public sealed class CreateDataSourceJob(TenantSession session, CollectorCommandQ
 }
 
 /// <summary><c>core.data_source.test_connection</c>: details not yet saved (a pending secret, deleted when the job ends) or a saved source.</summary>
-public sealed class TestDataSourceConnectionJob(TenantSession session, CollectorCommandQueue queue, ISecretVault vault) : IJobHandler
+public sealed class TestDataSourceConnectionJob(TenantSession session, CollectorCommandQueue queue, ISecretVault vault, Ingestion.SourceHealth health, TimeProvider time) : IJobHandler
 {
     public string Type => DataSourceJobs.TestType;
 
@@ -343,7 +371,15 @@ public sealed class TestDataSourceConnectionJob(TenantSession session, Collector
                 ? new JsonObject { ["sourceKind"] = kind, ["host"] = reader.GetString(5), ["mode"] = reader.GetString(6), ["account"] = reader.IsDBNull(4) ? null : reader.GetString(4) }
                 : new JsonObject { ["sourceKind"] = kind, ["domainName"] = reader.GetString(3), ["account"] = reader.GetString(4) };
             await reader.DisposeAsync();
-            return await DataSourceJobs.RunTestAsync(queue, session, collectorId, id, connection, secretRef, ct);
+            var test = await DataSourceJobs.RunTestAsync(queue, session, collectorId, id, connection, secretRef, ct);
+            if (kind == "windows_file_server")
+            {
+                await session.BeginAsync(ct);
+                await DataSourceJobs.RecordFileServerTestAsync(session, health, id, test, time.GetUtcNow(), ct);
+                await session.CommitAsync(ct);
+            }
+
+            return test;
         }
 
         var reference = DataSourceJobs.CredentialRef(payload);

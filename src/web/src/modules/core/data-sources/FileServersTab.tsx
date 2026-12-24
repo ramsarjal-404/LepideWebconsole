@@ -398,7 +398,7 @@ function FileServerDialog({
       if (p.code === 'conflict.duplicate') {
         setErrors({ host: 'This file server is already added.' });
       } else if (p.errors) {
-        setErrors(Object.fromEntries(Object.entries(p.errors).map(([k, v]) => [k === 'connection' ? 'account' : k, v[0]])) as typeof errors);
+        setErrors(Object.fromEntries(Object.entries(p.errors).map(([k, v]) => [k === 'connection' ? 'account' : k === 'collector' ? 'collectorId' : k, v[0]])) as typeof errors);
       } else if (p.code === 'forbidden.licence_limit') {
         toast({ variant: 'error', title: 'Licence limit reached', message: p.detail ?? '' });
       } else {
@@ -411,6 +411,14 @@ function FileServerDialog({
     focusFirstError();
   }
 
+  const connectionChanged =
+    !!modify &&
+    form.mode === 'existing' &&
+    (modify.fileServer.mode !== 'remote' ||
+      form.collectorId !== (modify.collector?.id ?? '') ||
+      form.account.trim() !== (modify.fileServer.account ?? '') ||
+      form.password !== '');
+
   async function submit() {
     const found = fileServerErrors(form, modify ? [] : existing, !!modify);
     setErrors(found);
@@ -422,9 +430,8 @@ function FileServerDialog({
     setBusy(true);
     try {
       if (modify) {
-        const connectionChanged = form.mode === 'existing' && (form.collectorId !== (modify.collector?.id ?? '') || form.account !== (modify.fileServer.account ?? '') || form.password);
         if (connectionChanged) {
-          await runJob(put<{ jobId: string }>(`/api/v1/data-sources/${modify.id}/connection`, { account: form.account, password: form.password || null, collectorId: form.collectorId, version: modify.version }));
+          await runJob(put<{ jobId: string }>(`/api/v1/data-sources/${modify.id}/connection`, { account: form.account.trim(), password: form.password || null, collectorId: form.collectorId, version: modify.version }));
         }
 
         if (form.policyId !== modify.fileServer.policy.id) {
@@ -432,8 +439,15 @@ function FileServerDialog({
           await patch(`/api/v1/data-sources/${modify.id}`, { policyId: form.policyId, version: current.version });
         }
 
-        toast({ variant: 'success', message: 'Changes saved' });
-        onAdded(null, false);
+        // A remote file server that gets its own collector changes over when that collector enrols, so nothing is saved yet.
+        const installNow = form.mode === 'new' && modify.fileServer.mode === 'remote';
+        if (installNow) {
+          toast({ variant: 'info', title: 'Run the install command', message: 'The file server keeps its current collector until the new one connects.' });
+        } else {
+          toast({ variant: 'success', message: 'Changes saved' });
+        }
+
+        onAdded(modify, installNow);
         onClose();
         return;
       }
@@ -467,11 +481,32 @@ function FileServerDialog({
   }
 
   async function runTest() {
+    // The saved connection is tested with its saved password; anything typed is tested as typed, which needs the password.
+    const saved = !!modify && !connectionChanged;
+    const found = fileServerErrors(form, modify ? [] : existing, !!modify);
+    if (modify && connectionChanged && !form.password) {
+      found.password = 'Enter the password to test the changed details.';
+    }
+
+    setErrors(found);
+    if (Object.keys(found).length > 0) {
+      focusFirstError();
+      return;
+    }
+
     setBusy(true);
     setTest(null);
     try {
-      const target = modify ? `/api/v1/data-sources/${modify.id}/test-connection` : null;
-      if (target) setTest((await runJob(post<{ jobId: string }>(target, { account: form.account, password: form.password || null, collectorId: form.collectorId }))) as ConnectionTest);
+      const started = saved
+        ? post<{ jobId: string }>(`/api/v1/data-sources/${modify.id}/test-connection`)
+        : post<{ jobId: string }>('/api/v1/data-sources/test-connection', {
+            kind: 'windows_file_server',
+            host: form.host.trim(),
+            collector: { mode: 'existing', id: form.collectorId },
+            account: form.account.trim(),
+            password: form.password,
+          });
+      setTest((await runJob(started)) as ConnectionTest);
     } catch (e) {
       fail(e);
     } finally {
@@ -507,7 +542,7 @@ function FileServerDialog({
         ]}
       />
       {form.mode === 'new' ? (
-        <Banner tone="info">After you add the file server you get a command to run on it. The collector reads the server locally, so no account is needed.</Banner>
+        <Banner tone="info">{modify ? 'You get a command to run on the file server.' : 'After you add the file server you get a command to run on it.'} The collector reads the server locally, so no account is needed.</Banner>
       ) : (
         <>
           <SelectField label="Existing collector" value={form.collectorId} error={errors.collectorId} options={eligible.map((c) => ({ value: c.id, label: c.name }))} onChange={(v) => set('collectorId', v)} />
@@ -524,11 +559,9 @@ function FileServerDialog({
             From the collector's computer the file server must be reachable on file sharing (445), the RPC endpoint mapper (135) and the dynamic RPC range (49152–65535, the 'Remote Event
             Log Management' firewall rule group). A file server in a workgroup needs its own collector.
           </Banner>
-          {modify && (
-            <Button onClick={() => void runTest()} disabled={busy}>
-              Test connection
-            </Button>
-          )}
+          <Button onClick={() => void runTest()} disabled={busy}>
+            Test connection
+          </Button>
           {test && (
             <ul className="plain-list">
               {test.checks.map((c, i) => (
