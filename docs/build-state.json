@@ -240,7 +240,13 @@
         "D-M4-39: effective access is refreshed by three workers inside the one job, each with its own session and one transaction per root; the root's commit does not wait for the disk (its rows and its queue row are lost or kept together). The refreshed event can name up to 559 roots, not exactly 500.",
         "D-M4-40: a root that fails is tried once a run, three runs at most, then stays in the queue with attempts and error (migration 0015); a new change to it starts the attempts afresh. The job result has failed and givenUp.",
         "D-M4-41: effective-access, reachable-roots, blast-radius and nested-members are filtered, sorted and paged in the database. Names in nested-members sort by upper case in code-point order.",
-        "D-M4-42: performance budgets run in their own stage (build.ps1 performance), not in ci."
+        "D-M4-42: performance budgets run in their own stage (build.ps1 performance), not in ci.",
+        "D-M4-43: the collector installer is built with WiX 5.0.2 (MS-RL, no agreement to accept). WiX 6 and later binaries come with the Open Source Maintenance Fee agreement; moving to them is a purchase decision.",
+        "D-M4-44: the MSI carries the collector with its own .NET 10 runtime (self-contained, win-x64), so nothing has to be installed first. One version for server, collector and MSI: Version.props.",
+        "D-M4-45: development and lab MSIs are signed with a self-signed test certificate the build makes in artifacts/dev/signing (agreed by Ram, 2026-12-24). A release needs the certificate of A-04 (build-collector-installer.ps1 -CertificateThumbprint).",
+        "D-M4-46: the changes to the machine are made by Lepide.Collector.exe setup configure/unconfigure, called by the installer; the token goes by hidden property and standard input. A data folder not owned by administrators, Local System or the service is refused.",
+        "D-M4-47: uninstalling removes %ProgramData%\\Lepide\\Collector (it holds the private key) and the rights given on a file server; an upgrade keeps both. Installing again over an enrolled collector takes the new address and server thumbprint and ignores the token (9.2 items 6 and 9).",
+        "D-M4-48: a collector that cannot reach the server to enrol tries again every minute; a refused token is final."
       ],
       "openItems": [
         "bulk update_agent still answers 422 \"not available yet\": it needs collector self-update from a signed package (core-collection.md 9.6), not built",
@@ -251,7 +257,9 @@
         "core.graph.rebuild_closure (full rebuild of closure and classes) is not built; classes are kept current incrementally only.",
         "Graph asOf (effective-access history) is not built; the endpoints answer 422 for it.",
         "BlastRadius.bySensitivity is null until classification results exist (Identify module).",
-        "GET /collectors/installer is not mapped: the Install agent dialog's Download installer gets 404 until the collector is packaged as a signed MSI (packaging, M11 release work).",
+        "The collector MSI has never been installed: it must not be on the build machine. For the lab: install, first start and enrolment, delayed start, restart after a failure, the file server rights, folder permissions, upgrade, failed upgrade, running it again, uninstall; on Windows Server 2016 too (A-COLL-16).",
+        "Collector 9.1 not built: rolling log files, and the check of its own signatures at start (tamperSuspected). 9.6 not built: a revoked collector does not delete its certificate, so it must be uninstalled before it is installed with a new token.",
+        "The server serves the MSI from its packages folder by name; it does not fill collector_packages (hash, Ed25519 signature) yet. That comes with Update agent.",
         "Add data source › Active Directory route (/settings/add-data-source/active-directory) is M2 and not built; its tile leads to Page not found.",
         "GT-02 and GT-03 (M4 exit) are written and wait for the Hyper-V lab (hard stop: IT's permission to enable Hyper-V, then Windows Server installed on dc01 and fs01). M4 cannot close until both pass with evidence.",
         "LabAccessCheck.psm1, build-shares.ps1 and run-file-changes.ps1 parse but have not run: they refuse to run outside the lab (Assert-InsideLab).",
@@ -267,24 +275,27 @@
         "M4-D9 (sev 3): Modify said 'Changes saved' when a remote file server was switched to its own collector and nothing was saved, and its Test connection ignored the typed details. Web tests failed first, then fixed.",
         "M4-D10 (sev 2): refreshing every root of a tenant with 100,000 identities and 100,000 roots needed 2,613 s of work against 700 s (15 minutes at 50 s a minute): deletes by resource_id scanned the whole table (partial index), rows were inserted one by one, member groups were read in full, one root at a time. Shown by A_COLL_14 (failed first); fixed with migration 0015, COPY, a leaner member query and three workers: 462 s on a table already full (3.6 million rows).",
         "M4-D11 (sev 2): one root that could not be computed stopped the effective access queue for good, because it stayed first in it. Shown by A_root_that_cannot_be_computed_is_tried_three_times_and_does_not_hold_up_the_others (failed first), then fixed (D-M4-40).",
-        "M4-D12 (sev 2): graph reads for an administrator who reaches every root took up to 2.0 s at the 95th percentile against 500 ms, and what an identity owns cost two queries for each resource. Shown by Graph_reads_of_a_large_tenant (failed first), then fixed (D-M4-41): slowest read now 434 ms."
+        "M4-D12 (sev 2): graph reads for an administrator who reaches every root took up to 2.0 s at the 95th percentile against 500 ms, and what an identity owns cost two queries for each resource. Shown by Graph_reads_of_a_large_tenant (failed first), then fixed (D-M4-41): slowest read now 434 ms.",
+        "M4-D13 (sev 2): the installed collector would have given up enrolling for good if the server could not be reached at its first start. Found by reading while building the installer; the tests were written with the fix (D-M4-48).",
+        "M4-D14 (sev 1, never committed): the installer's own steps were packed for 32-bit and could not load, so every installation would have failed. Shown by The_console_s_command_is_accepted_and_reaches_the_elevated_step_unchanged (failed first), then fixed."
       ]
     }
   },
   "lastGate": {
     "at": "2026-12-24",
-    "commit": "M4 phase 9 performance at 100,000 identities",
+    "commit": "M4 phase 10 collector installer",
     "stages": {
       "restore": "passed",
       "lint": "passed",
       "build": "passed",
-      "unit": "361 passed (web 99)",
+      "unit": "370 passed (web 100)",
       "architecture": "30 passed",
-      "integration": "263 passed, run as four parallel parts (Category=Lab excluded: GT-02 and GT-03 need the lab)",
+      "integration": "264 passed, run as four parallel parts (Category=Lab excluded: GT-02 and GT-03 need the lab)",
       "contract": "1 passed",
+      "installer": "17 passed (package contents and refusals; never installed: install, upgrade and uninstall need the lab)",
       "e2e": "38 passed",
       "deploy": "passed",
-      "performance": "2 passed (refresh 462 s of 700 s; slowest read 434 ms of 500 ms)"
+      "performance": "not rerun for this commit; last run at b1d67b3: 2 passed (refresh 462 s of 700 s; slowest read 434 ms of 500 ms)"
     }
   },
   "openDefects": [

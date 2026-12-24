@@ -47,6 +47,9 @@ test('TC-SETTINGS-ADD-DATA-SOURCE-FILE-SERVER-01 and 03 a file server is added, 
   const install = page.getByRole('dialog', { name: 'Install agent' });
   await expect(install).toBeVisible();
   await expect(install.getByText(/Each command works once and expires on/)).toBeVisible({ timeout: 15_000 });
+  const arriving = page.waitForEvent('download');
+  await install.getByRole('button', { name: 'Download installer' }).click();
+  expect((await arriving).suggestedFilename()).toMatch(/^LepideCollector-\d+\.\d+\.\d+-x64\.msi$/);
   await install.getByRole('button', { name: 'Close' }).last().click();
 
   const row = page.getByRole('row', { name: /fs-e2e\.lab\.lepide\.test/ });

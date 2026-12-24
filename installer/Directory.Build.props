@@ -1,0 +1,9 @@
+<Project>
+  <!-- The installer's projects are not .NET 10 projects: they take nothing from the repository's Directory.Build.props but the version. -->
+  <Import Project="../Version.props" />
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+</Project>

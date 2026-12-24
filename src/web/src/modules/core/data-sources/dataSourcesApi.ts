@@ -38,6 +38,15 @@ export const get = <T>(path: string, query?: Record<string, string | number | un
 export const post = <T>(path: string, body?: unknown, headers?: Record<string, string>) => call<T>(loose.POST(path, { body: body ?? {}, headers }));
 export const put = <T>(path: string, body: unknown) => call<T>(loose.PUT(path, { body }));
 export const patch = <T>(path: string, body: unknown) => call<T>(loose.PATCH(path, { body }));
+/** Fetches a file and saves it under the given name, so a refusal is a message in the console and not a page of JSON. */
+export async function download(path: string, fileName: string) {
+  const blob = await call<Blob>(loose.GET(path, { parseAs: 'blob' }));
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = fileName;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
 export const del = (path: string) => call<void>(loose.DELETE(path));
 
 // ---- data sources ----

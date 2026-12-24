@@ -1,0 +1,86 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <!-- core-collection.md 9.1. The upgrade code identifies the product for good: never change it. -->
+  <Package Name="Lepide Collector" Manufacturer="Lepide" Version="$(ProductVersion)" UpgradeCode="7D2C6C0E-5B0B-4C55-9C1C-3B6C2C1F4A10"
+           Scope="perMachine" InstallerVersion="500" Compressed="yes">
+    <!-- The old version is removed inside the new one's transaction, so a failed upgrade puts it back. -->
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of Lepide Collector is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+
+    <Property Id="SERVER_URL" Secure="yes" />
+    <Property Id="SERVER_THUMBPRINT" Secure="yes" />
+    <Property Id="ENROLMENT_TOKEN" Secure="yes" Hidden="yes" />
+    <Property Id="FILESERVER" Secure="yes" />
+    <!-- Carries the token to the deferred step. -->
+    <Property Id="ConfigureCollector" Hidden="yes" />
+
+    <Property Id="WINDOWSBUILD">
+      <RegistrySearch Id="WindowsBuild" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion" Name="CurrentBuildNumber" Type="raw" />
+    </Property>
+    <Launch Condition="Installed OR WINDOWSBUILD &gt;= 14393" Message="Lepide Collector needs Windows Server 2016 or later." />
+    <Launch Condition="Installed OR WIX_UPGRADE_DETECTED OR (SERVER_URL AND SERVER_THUMBPRINT AND ENROLMENT_TOKEN)"
+            Message="Lepide Collector is installed with the command that the Lepide console shows. Open Settings, Add data source, File server, choose Install agent, and run the command it shows as an administrator." />
+
+    <!-- Not a public property: the folder is fixed, so that no command line can put the service somewhere others may write. -->
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Name="Lepide">
+        <Directory Id="CollectorFolder" Name="Collector" />
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="Collector" Title="Lepide Collector" AllowAbsent="no">
+      <ComponentGroupRef Id="CollectorFiles" />
+      <ComponentRef Id="Service" />
+      <ComponentRef Id="EventSource" />
+    </Feature>
+
+    <ComponentGroup Id="CollectorFiles" Directory="CollectorFolder">
+      <!-- The collector with its own .NET runtime: nothing has to be on the machine first. -->
+      <Files Include="$(CollectorDir)\**">
+        <Exclude Files="$(CollectorDir)\Lepide.Collector.exe" />
+        <Exclude Files="$(CollectorDir)\**\*.pdb" />
+      </Files>
+    </ComponentGroup>
+
+    <Component Id="Service" Directory="CollectorFolder">
+      <File Id="CollectorExe" Source="$(CollectorDir)\Lepide.Collector.exe" KeyPath="yes" />
+      <ServiceInstall Id="CollectorService" Name="LepideCollector" DisplayName="Lepide Collector"
+                      Description="Collects directory and file server data and sends it to the Lepide server."
+                      Type="ownProcess" Start="auto" ErrorControl="normal" Account="NT SERVICE\LepideCollector" Vital="yes">
+        <ServiceConfig DelayedAutoStart="yes" OnInstall="yes" OnReinstall="yes" />
+        <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart" ThirdFailureActionType="restart"
+                            RestartServiceDelayInSeconds="60" ResetPeriodInDays="1" />
+      </ServiceInstall>
+      <ServiceControl Id="CollectorServiceControl" Name="LepideCollector" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+    </Component>
+
+    <Component Id="EventSource" Directory="CollectorFolder" Guid="2F0E3B0B-7A5C-4B0E-8C0E-6D0E9C5B7E21">
+      <RegistryKey Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\EventLog\Application\Lepide Collector">
+        <RegistryValue Name="EventMessageFile" Type="expandable" Value="[CollectorFolder]System.Diagnostics.EventLog.Messages.dll" KeyPath="yes" />
+        <RegistryValue Name="TypesSupported" Type="integer" Value="7" />
+      </RegistryKey>
+    </Component>
+
+    <Binary Id="Actions" SourceFile="$(ActionsDir)\Lepide.Collector.Installer.Actions.CA.dll" />
+    <CustomAction Id="CheckSettings" BinaryRef="Actions" DllEntry="CheckSettings" Execute="immediate" Return="check" />
+    <CustomAction Id="ConfigureCollector" BinaryRef="Actions" DllEntry="ConfigureCollector" Execute="deferred" Impersonate="no" Return="check" HideTarget="yes" />
+    <CustomAction Id="SetUndoConfigure" Property="UndoConfigure" Value="Folder=[CollectorFolder]" />
+    <CustomAction Id="UndoConfigure" BinaryRef="Actions" DllEntry="UnconfigureCollector" Execute="rollback" Impersonate="no" Return="ignore" />
+    <CustomAction Id="SetUnconfigureCollector" Property="UnconfigureCollector" Value="Folder=[CollectorFolder]" />
+    <CustomAction Id="UnconfigureCollector" BinaryRef="Actions" DllEntry="UnconfigureCollector" Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="RemoveData" BinaryRef="Actions" DllEntry="RemoveData" Execute="commit" Impersonate="no" Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="CheckSettings" After="CostFinalize" Condition="NOT REMOVE" />
+      <!-- After InstallServices: the service's own account exists only once the service does. -->
+      <Custom Action="SetUndoConfigure" Before="UndoConfigure" Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" />
+      <Custom Action="UndoConfigure" Before="ConfigureCollector" Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" />
+      <Custom Action="ConfigureCollector" After="InstallServices" Condition="NOT REMOVE" />
+      <Custom Action="SetUnconfigureCollector" Before="UnconfigureCollector" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="UnconfigureCollector" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="RemoveData" Before="InstallFinalize" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

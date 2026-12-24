@@ -381,6 +381,38 @@ describe('File servers (settings-add-data-source-file-server.md)', () => {
     expect(calls.some((c) => c.method === 'PUT')).toBe(false);
   });
 
+  it('TC-SETTINGS-ADD-DATA-SOURCE-FILE-SERVER-08 downloads the installer under its own name, and says why when it cannot', async () => {
+    let missing = true;
+    stubApi(
+      modifyApi(remote(), {
+        'POST /api/v1/collectors/enrolment-tokens': {
+          id: 't', collectorId: 'c-9', token: 'x', expiresAt: '2026-12-16T09:00:00Z', installerUrl: '/api/v1/collectors/installer', installerFileName: 'LepideCollector.msi', installCommand: 'msiexec /i LepideCollector.msi',
+        },
+        'GET /api/v1/collectors/installer': () =>
+          missing ? json({ code: 'not_found.collector_installer', detail: 'The collector installer is not on this server.' }, 404) : new Response('msi', { headers: { 'Content-Type': 'application/octet-stream' } }),
+      }),
+    );
+    const saved: string[] = [];
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:installer', revokeObjectURL: () => undefined }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push(this.download);
+    });
+    render(<App initialPath="/settings/add-data-source/file-server" />);
+    const dialog = await openModify();
+    await userEvent.click(within(dialog).getByRole('radio', { name: /Install a collector on this file server/ }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    await screen.findByText('msiexec /i LepideCollector.msi');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Download installer' }));
+    expect(await screen.findByText('The collector installer is not on this server.')).toBeInTheDocument();
+    expect(saved).toEqual([]);
+
+    missing = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Download installer' }));
+    await vi.waitFor(() => expect(saved).toEqual(['LepideCollector.msi']));
+    click.mockRestore();
+  });
+
   it('TC-SETTINGS-ADD-DATA-SOURCE-FILE-SERVER-08 tests what was typed, and asks for the password when changed details have none', async () => {
     const calls = stubApi(
       modifyApi(remote(), {

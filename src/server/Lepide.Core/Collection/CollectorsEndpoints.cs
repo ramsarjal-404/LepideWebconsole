@@ -4,6 +4,7 @@ using Lepide.Contracts.Platform;
 using Lepide.Core.Access;
 using Lepide.Core.Settings;
 using Lepide.Infrastructure.Api;
+using Lepide.Infrastructure.Configuration;
 using Lepide.Infrastructure.Data;
 using Lepide.Infrastructure.Hosting;
 using Lepide.Infrastructure.Security;
@@ -41,6 +42,8 @@ public static class CollectorsEndpoints
         var group = api.MapGroup("/collectors").WithTags("Collectors");
         group.MapGet("", ListAsync).RequirePermission(CorePermissions.CollectorsView).Produces<CollectorList>();
         group.MapGet("/connection-info", ConnectionInfoAsync).RequirePermission(CorePermissions.CollectorsView).Produces<ConnectionInfo>();
+        group.MapGet("/installer", InstallerAsync).RequirePermission(CorePermissions.CollectorsManage)
+            .Produces<Stream>(StatusCodes.Status200OK, "application/octet-stream").ProducesProblem(StatusCodes.Status404NotFound);
         group.MapGet("/{id:guid}", GetAsync).RequirePermission(CorePermissions.CollectorsView).Produces<CollectorItem>();
         group.MapPost("/enrolment-tokens", CreateTokenAsync).RequirePermission(CorePermissions.CollectorsManage)
             .Produces<EnrolmentTokenCreated>(StatusCodes.Status201Created);
@@ -95,6 +98,37 @@ public static class CollectorsEndpoints
         var url = await settings.GetAsync<string?>(CoreSettings.ApplicationUrl, ct);
         Uri.TryCreate(url, UriKind.Absolute, out var uri);
         return Results.Ok(new ConnectionInfo(url, uri?.Host, uri?.Port, "outbound", "https_mutual_tls", server.Thumbprint, server.NotAfter));
+    }
+
+    /// <summary>The installer of this server's own version. Audited, because it is what puts software on other machines.</summary>
+    private static async Task<IResult> InstallerAsync(ServerConfiguration configuration, TenantSession session, Caller caller, CancellationToken ct)
+    {
+        var path = Path.Combine(configuration.PackagesDirectory, "collector", InstallerFileName);
+        FileStream file;
+        try
+        {
+            file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return ApiProblem.Create(StatusCodes.Status404NotFound, "not_found.collector_installer", "Not found",
+                $"The collector installer ({InstallerFileName}) is not on this server. Repair the Lepide server installation to put it back.");
+        }
+
+        try
+        {
+            await session.BeginAsync(ct);
+            session.Append(new AuditEntry("core.collector.installer_downloaded", $"{caller.DisplayName} downloaded the collector installer {InstallerFileName}",
+                TargetKind: "collector_installer", TargetId: ProductVersion.Current, TargetName: InstallerFileName));
+            await session.CommitAsync(ct);
+        }
+        catch
+        {
+            await file.DisposeAsync();
+            throw;
+        }
+
+        return Results.File(file, "application/octet-stream", InstallerFileName);
     }
 
     private static async Task<IResult> CreateTokenAsync(CreateEnrolmentTokenRequest body, TenantSession session, TenantContext tenant, ISettings settings,

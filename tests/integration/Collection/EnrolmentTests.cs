@@ -44,6 +44,38 @@ public sealed class EnrolmentTests(ServerFixture server) : IClassFixture<ServerF
     }
 
     [Fact]
+    public async Task The_installer_the_install_command_names_can_be_downloaded_and_the_download_is_audited()
+    {
+        var admin = await AdminAsync();
+        var created = await NewTokenAsync(admin);
+        var name = created.GetProperty("installerFileName").GetString()!;
+        var folder = Path.Combine(server.Installation.Config.PackagesDirectory, "collector");
+        if (Directory.Exists(folder))
+        {
+            Directory.Delete(folder, true);
+        }
+
+        // Not on the server: a reason, not a broken file.
+        var missing = await admin.GetAsync(created.GetProperty("installerUrl").GetString()!);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        Assert.Contains("not_found.collector_installer", await missing.Content.ReadAsStringAsync());
+
+        var content = System.Security.Cryptography.RandomNumberGenerator.GetBytes(200_000);
+        await File.WriteAllBytesAsync(Path.Combine(Directory.CreateDirectory(folder).FullName, name), content);
+        var answer = await admin.GetAsync(created.GetProperty("installerUrl").GetString()!);
+
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        Assert.Equal("application/octet-stream", answer.Content.Headers.ContentType!.MediaType);
+        Assert.Equal(name, answer.Content.Headers.ContentDisposition!.FileNameStar ?? answer.Content.Headers.ContentDisposition.FileName);
+        Assert.Equal(content, await answer.Content.ReadAsByteArrayAsync());
+        Assert.StartsWith($"msiexec /i {name} /qn ", created.GetProperty("installCommand").GetString());
+        Assert.Equal(1L, await TestUsers.Scalar<long>(server, server.TenantA, "select count(*) from core.audit_log where action = 'core.collector.installer_downloaded'"));
+
+        var anonymous = new AuthClient(server, ServerFixture.HostA, "203.0.113.9");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/v1/collectors/installer")).StatusCode);
+    }
+
+    [Fact]
     public async Task TC_COLL_01_a_token_enrols_once_and_the_first_heartbeat_makes_the_collector_online()
     {
         var admin = await AdminAsync();

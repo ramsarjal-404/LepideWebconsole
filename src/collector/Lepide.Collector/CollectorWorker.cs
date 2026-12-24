@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Security.Cryptography;
 using Lepide.Collector.ActiveDirectory;
 using Lepide.Collector.Buffer;
@@ -14,7 +15,9 @@ namespace Lepide.Collector;
 /// </summary>
 public sealed partial class CollectorWorker(ILogger<CollectorWorker> logger, CollectorSettingsStore store) : BackgroundService
 {
-    private const string Version = "1.0.0";
+    /// <summary>The product's version (Version.props): what the collector reports, and the version in the installer's file name.</summary>
+    public static string Version { get; } =
+        typeof(CollectorWorker).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -29,8 +32,11 @@ public sealed partial class CollectorWorker(ILogger<CollectorWorker> logger, Col
         {
             if (!settings.IsEnrolled)
             {
-                var enrolled = await new EnrolmentClient(ServerPinning.CreateClient)
-                    .EnrolAsync(settings, Environment.MachineName, Version, Environment.OSVersion.VersionString, Environment.UserName, stoppingToken);
+                var client = new EnrolmentClient(ServerPinning.CreateClient);
+                var fresh = settings;
+                var enrolled = await EnrolmentClient.RetryAsync(
+                    ct => client.EnrolAsync(fresh, Environment.MachineName, Version, Environment.OSVersion.VersionString, Environment.UserName, ct),
+                    e => LogServerUnreachable(logger, e), TimeProvider.System, stoppingToken);
                 store.Save(enrolled);
                 settings = enrolled;
                 LogEnrolled(logger, settings.CollectorId!.Value);
@@ -39,11 +45,6 @@ public sealed partial class CollectorWorker(ILogger<CollectorWorker> logger, Col
         catch (EnrolmentRefusedException)
         {
             LogEnrolmentRefused(logger);
-            return;
-        }
-        catch (HttpRequestException e)
-        {
-            LogServerUnreachable(logger, e);
             return;
         }
 
@@ -92,7 +93,7 @@ public sealed partial class CollectorWorker(ILogger<CollectorWorker> logger, Col
     [LoggerMessage(Level = LogLevel.Error, Message = "The server refused the enrolment token. Create a new token in the console.")]
     private static partial void LogEnrolmentRefused(ILogger logger);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "The server could not be reached to enrol.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "The server could not be reached to enrol. Trying again in a minute.")]
     private static partial void LogServerUnreachable(ILogger logger, Exception e);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "{Message}")]

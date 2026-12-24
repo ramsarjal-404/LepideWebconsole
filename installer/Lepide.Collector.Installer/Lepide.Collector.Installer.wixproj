@@ -1,0 +1,20 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+  <!-- WiX 5.0.2, not a later version: from version 6 the binaries come with a maintenance fee agreement (docs/build-state.json, D-M4-43). -->
+  <PropertyGroup>
+    <OutputName>LepideCollector-$(Version)-x64</OutputName>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <!-- scripts/build-collector-installer.ps1 publishes and signs both folders first. -->
+    <CollectorDir Condition="'$(CollectorDir)' == ''">$(MSBuildThisFileDirectory)..\..\artifacts\installer\collector</CollectorDir>
+    <ActionsDir Condition="'$(ActionsDir)' == ''">$(MSBuildThisFileDirectory)..\..\artifacts\installer\actions</ActionsDir>
+    <DefineConstants>$(DefineConstants);ProductVersion=$(Version);CollectorDir=$(CollectorDir);ActionsDir=$(ActionsDir)</DefineConstants>
+    <!-- ICE61: a rebuild of the same version replaces the one installed, on purpose.
+         ICE60: the native SQLite library has a version and no language; it matters only to a repair, which the package does not offer. -->
+    <SuppressIces>ICE60;ICE61</SuppressIces>
+    <!-- WIX1149: a general caution on ServiceConfig. Only it can ask for a delayed start; the restart after a failure uses the Util extension. -->
+    <SuppressSpecificWarnings>1149</SuppressSpecificWarnings>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="WixToolset.Util.wixext" />
+  </ItemGroup>
+</Project>

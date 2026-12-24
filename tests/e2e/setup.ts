@@ -78,8 +78,12 @@ export default async function globalSetup() {
     LEPIDE_DB_APP_USER: `${prefix}app`,
     LEPIDE_DB_OWNER_USER: `${prefix}owner`,
     LEPIDE_KEYS_DIR: join(dir, 'keys'),
+    LEPIDE_PACKAGES_DIR: join(dir, 'packages'),
     LEPIDE_CONFIG: join(dir, 'server.json'),
   };
+  // Stands for the collector's installer: the browser tests only that it arrives under its name.
+  mkdirSync(join(dir, 'packages', 'collector'), { recursive: true });
+  file(join('packages', 'collector', 'LepideCollector-1.0.0-x64.msi'), 'not a real installer');
   // The run's folder, for state the spec files share (the administrator's second-factor secret).
   process.env.LEPIDE_E2E_DIR = dir;
   // A self-signed test server: Node's own requests in this set-up accept it.

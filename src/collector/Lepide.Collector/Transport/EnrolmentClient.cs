@@ -13,6 +13,29 @@ public sealed class EnrolmentRefusedException(string message) : Exception(messag
 /// <summary>core-collection.md §9.2 step 3 and 5: makes the key pair and the signing request, calls <c>POST /enrol</c>, and returns the settings with the certificate in place of the token.</summary>
 public sealed class EnrolmentClient(Func<CollectorSettings, HttpClient> clientFor)
 {
+    public static readonly TimeSpan RetryDelay = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// Enrols, and tries again every minute while the server cannot be reached: a freshly installed service is started once, and must not need a
+    /// restart because the server was. A refused token is final and is thrown on.
+    /// </summary>
+    public static async Task<CollectorSettings> RetryAsync(Func<CancellationToken, Task<CollectorSettings>> enrol, Action<Exception> unreachable, TimeProvider time, CancellationToken ct)
+    {
+        while (true)
+        {
+            try
+            {
+                return await enrol(ct);
+            }
+            catch (Exception e) when (e is HttpRequestException || (e is TaskCanceledException && !ct.IsCancellationRequested))
+            {
+                unreachable(e);
+            }
+
+            await Task.Delay(RetryDelay, time, ct);
+        }
+    }
+
     public async Task<CollectorSettings> EnrolAsync(CollectorSettings settings, string machine, string version, string osVersion, string serviceAccount, CancellationToken ct)
     {
         // A machine that already holds a certificate ignores a new token.

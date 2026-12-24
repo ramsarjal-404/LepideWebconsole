@@ -1961,6 +1961,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/collectors/installer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/octet-stream": components["schemas"]["Stream"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/collectors/{id}": {
         parameters: {
             query?: never;
@@ -4277,6 +4321,14 @@ export interface components {
             /** Format: int32 */
             total: null | number;
         };
+        ProblemDetails: {
+            type?: null | string;
+            title?: null | string;
+            /** Format: int32 */
+            status?: null | number;
+            detail?: null | string;
+            instance?: null | string;
+        };
         PutSettingRequest: {
             value: null | components["schemas"]["JsonNode"];
             /** Format: int32 */
@@ -4502,6 +4554,8 @@ export interface components {
             email: null | string;
             password: null | string;
         };
+        /** Format: binary */
+        Stream: string;
         TemporaryPasswordResponse: {
             temporaryPassword: null | string;
             secretAlreadyReturned: null | boolean;

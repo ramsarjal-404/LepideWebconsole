@@ -34,6 +34,9 @@
   <Folder Name="/tests/contract/">
     <Project Path="tests/contract/Lepide.Tests.Contract.csproj" />
   </Folder>
+  <Folder Name="/tests/installer/">
+    <Project Path="tests/installer/Lepide.Tests.Installer.csproj" />
+  </Folder>
   <Folder Name="/tests/integration/">
     <Project Path="tests/integration/Lepide.Tests.Integration.csproj" />
   </Folder>

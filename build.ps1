@@ -7,14 +7,14 @@
   ./build.ps1 unit        # one stage
   ./build.ps1 openapi     # accept a reviewed OpenAPI change (rewrites src/server/openapi/v1.json)
 
-Stages: restore, lint, build, unit, architecture, integration, contract, e2e, deploy, ci; lab-exit (M4 exit tests against the lab, not in ci);
+Stages: restore, lint, build, unit, architecture, integration, contract, installer, e2e, deploy, ci; lab-exit (M4 exit tests against the lab, not in ci);
 performance (budgets on a made-up tenant of 100,000 identities, about 8 minutes and 5 GB of disk, not in ci).
 Exit code 0 when every requested stage passed; 1 otherwise. Skipped suites are printed as SKIPPED, never as passed.
 #>
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('restore', 'lint', 'build', 'unit', 'architecture', 'integration', 'contract', 'e2e', 'deploy', 'ci', 'openapi', 'lab-exit', 'performance')]
+    [ValidateSet('restore', 'lint', 'build', 'unit', 'architecture', 'integration', 'contract', 'installer', 'e2e', 'deploy', 'ci', 'openapi', 'lab-exit', 'performance')]
     [string]$Stage = 'ci'
 )
 
@@ -131,6 +131,14 @@ $stages = @{
             Push-Location $Web; try { npm run --silent $script } finally { Pop-Location }
         }
     }
+    # Builds and signs the collector's MSI and reads it back; nothing is installed on this machine.
+    installer    = {
+        Invoke-Step 'installer' {
+            & (Join-Path $Root 'scripts\build-collector-installer.ps1')
+            if ($LASTEXITCODE -ne 0) { return }
+            Invoke-DotnetTest 'tests\installer\Lepide.Tests.Installer.csproj' 'installer'
+        }
+    }
     e2e          = {
         if (Test-Path (Join-Path $Root 'tests\e2e\playwright.config.ts')) {
             Invoke-Step 'e2e' {
@@ -146,7 +154,7 @@ $stages = @{
     }
 }
 
-$order = 'restore', 'lint', 'build', 'unit', 'architecture', 'integration', 'contract', 'e2e', 'deploy'
+$order = 'restore', 'lint', 'build', 'unit', 'architecture', 'integration', 'contract', 'installer', 'e2e', 'deploy'
 
 if ($Stage -eq 'openapi') {
     $env:LEPIDE_UPDATE_OPENAPI = '1'

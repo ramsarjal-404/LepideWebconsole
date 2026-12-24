@@ -44,6 +44,7 @@ public sealed class TestInstallation : IAsyncDisposable
         OwnerUser = prefix + "owner",
         AppUser = prefix + "app",
         KeysDirectory = keysDirectory,
+        PackagesDirectory = Path.Combine(keysDirectory, "packages"),
         HttpsPort = 5443,
     };
 

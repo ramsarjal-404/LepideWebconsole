@@ -26,7 +26,7 @@ import { useSearchParams } from 'react-router';
 import { RowMenu } from '../../../shared/ui/RowMenu';
 import {
   ProblemError,
-
+  download,
   fileServers,
   get,
   list,
@@ -586,7 +586,19 @@ type InstallRow = { row: FileServerSource; token: EnrolmentToken | null; error: 
 function InstallAgentDialog({ rows, onClose }: { rows: FileServerSource[]; onClose: () => void }) {
   const toast = useToast();
   const [results, setResults] = useState<InstallRow[]>([]);
+  const [downloading, setDownloading] = useState(false);
   const live = useQuery({ queryKey: LIST_KEY, queryFn: fileServers, refetchInterval: 5000 });
+
+  async function downloadInstaller(token: EnrolmentToken) {
+    setDownloading(true);
+    try {
+      await download(token.installerUrl, token.installerFileName);
+    } catch (e) {
+      toast({ variant: 'error', title: 'Installer not downloaded', message: e instanceof ProblemError ? e.message : 'Something went wrong. Try again.' });
+    } finally {
+      setDownloading(false);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -625,7 +637,7 @@ function InstallAgentDialog({ rows, onClose }: { rows: FileServerSource[]; onClo
     <Modal open onClose={onClose} icon="download" title="Install agent" footer={<Button onClick={onClose}>Close</Button>}>
       <p className="section-label">1. Download the installer</p>
       <p>
-        <Button icon="download" onClick={() => first && window.open(first.installerUrl, '_blank')} disabled={!first}>
+        <Button icon="download" onClick={() => first && void downloadInstaller(first)} disabled={!first || downloading}>
           Download installer
         </Button>{' '}
         <span className="lf-muted">{first?.installerFileName}</span>

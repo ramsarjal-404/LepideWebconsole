@@ -46,6 +46,7 @@ if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyCon
 $log = Join-Path $Root 'artifacts\dev\server-smoke.log'
 $env:LEPIDE_HTTPS_PORT = "$Port"
 $env:LEPIDE_KEYS_DIR = Join-Path $Root 'artifacts\dev\keys'
+$env:LEPIDE_PACKAGES_DIR = Join-Path $Root 'artifacts\dev\packages'
 $proc = Start-Process -FilePath (Join-Path $Out 'Lepide.Server.exe') -WorkingDirectory $Out `
     -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru -WindowStyle Hidden
 try {
