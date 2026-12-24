@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Lepide.Tests.Integration.Infrastructure;
+using static Lepide.Tests.Integration.Collection.CollectionSetup;
 
 namespace Lepide.Tests.Integration.Collection;
 
@@ -99,6 +100,43 @@ public sealed class GraphReadTests(ServerFixture server) : IClassFixture<ServerF
 
         var computer = await client.JsonAsync(HttpMethod.Get, $"/api/v1/graph/effective-access?identityId={await IdentityAsync(lab, "comp1")}&filter[right]=write&filter[dataSourceId]={lab.Files}");
         Assert.Equal("Notices:modify", Paths(computer));
+    }
+
+    [Fact]
+    public async Task Effective_access_counts_owner_rights_entries_ownership_through_a_group_and_pages_in_the_database()
+    {
+        var lab = await GraphLab.BuildAsync(server);
+        using var _ = lab.Collector;
+        var client = await AnalystAsync();
+        var at = server.Time.GetUtcNow().AddMinutes(-5);
+        object Entry(int ordinal, string sid, long mask) => new
+        {
+            ordinal, entryKey = $"{sid}:A:{mask:x}:3:0:E", trustee = new { sid }, rights = Array.Empty<string>(), rawMask = mask,
+            inheritanceFlags = 3, propagationFlags = 0, allow = true, inherited = false, appliesTo = new[] { "this_folder", "subfolders", "files" },
+        };
+
+        // Payroll and Public now belong to Payroll-Team (ann, okafor). Payroll's Owner Rights entry leaves its owner Read alone.
+        object Owned(string key, params object[] entries) => new
+        {
+            op = "replace", resourceKey = key, source = "acl", @protected = true, ownerSid = $"{lab.Domain}-2002", permissionRoot = true, entries, observedAt = at,
+        };
+        await StageAsync(lab.Collector, lab.Files, "permissions", 2,
+            [Owned("v:2", Entry(0, "S-1-3-4", 0x120089)), Owned("v:3", Entry(0, $"{lab.Domain}-1103", 0x1301BF))]);
+        await StateAsync(server, lab.Files);
+        await RunLaneAsync(server, GraphLab.RefreshJob, lab.Files);
+
+        var url = $"/api/v1/graph/effective-access?identityId={await IdentityAsync(lab, "okafor")}&filter[dataSourceId]={lab.Files}";
+        var all = await client.JsonAsync(HttpMethod.Get, url);
+        Assert.Equal("Finance:read:|Notices:delete,read,execute:|Payroll:read:owner|Public:change_permissions:owner", string.Join('|', Items(all)
+            .Select(i => i.GetProperty("resource").GetProperty("name").GetString() + ":" + Rights(i) + ":" + i.GetProperty("via").GetString()).Order()));
+
+        // A page past the end is empty and still tells the total; the minimum level is applied before counting.
+        var beyond = await client.JsonAsync(HttpMethod.Get, url + "&page=2&pageSize=10");
+        Assert.Empty(Items(beyond));
+        Assert.Equal(4, beyond.GetProperty("total").GetInt64());
+        var full = await client.JsonAsync(HttpMethod.Get, url + "&filter[right]=full");
+        Assert.Equal(1, full.GetProperty("total").GetInt64());
+        Assert.Equal("Public", Items(full).Single().GetProperty("resource").GetProperty("name").GetString());
     }
 
     [Fact]

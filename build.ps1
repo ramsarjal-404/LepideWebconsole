@@ -7,13 +7,14 @@
   ./build.ps1 unit        # one stage
   ./build.ps1 openapi     # accept a reviewed OpenAPI change (rewrites src/server/openapi/v1.json)
 
-Stages: restore, lint, build, unit, architecture, integration, contract, e2e, deploy, ci; lab-exit (M4 exit tests against the lab, not in ci).
+Stages: restore, lint, build, unit, architecture, integration, contract, e2e, deploy, ci; lab-exit (M4 exit tests against the lab, not in ci);
+performance (budgets on a made-up tenant of 100,000 identities, about 8 minutes and 5 GB of disk, not in ci).
 Exit code 0 when every requested stage passed; 1 otherwise. Skipped suites are printed as SKIPPED, never as passed.
 #>
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('restore', 'lint', 'build', 'unit', 'architecture', 'integration', 'contract', 'e2e', 'deploy', 'ci', 'openapi', 'lab-exit')]
+    [ValidateSet('restore', 'lint', 'build', 'unit', 'architecture', 'integration', 'contract', 'e2e', 'deploy', 'ci', 'openapi', 'lab-exit', 'performance')]
     [string]$Stage = 'ci'
 )
 
@@ -111,6 +112,14 @@ $stages = @{
             dotnet build (Join-Path $Root 'tests\integration\Lepide.Tests.Integration.csproj') --nologo -v q
             if ($LASTEXITCODE -ne 0) { return }
             Invoke-DotnetTest 'tests\integration\Lepide.Tests.Integration.csproj' 'lab-exit' 'Category=Lab'
+        }
+    }
+    # Times depend on the machine and on nothing else running, so the budgets are measured on request, never in ci.
+    performance  = {
+        Invoke-Step 'performance' {
+            dotnet build (Join-Path $Root 'tests\performance\Lepide.Tests.Performance.csproj') --nologo -v q
+            if ($LASTEXITCODE -ne 0) { return }
+            dotnet test (Join-Path $Root 'tests\performance\Lepide.Tests.Performance.csproj') --no-build --nologo --logger 'trx;LogFileName=performance.trx' --logger 'console;verbosity=detailed' --results-directory $Results
         }
     }
     contract     = {

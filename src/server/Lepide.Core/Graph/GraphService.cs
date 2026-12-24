@@ -20,8 +20,6 @@ public sealed class GraphService(TenantSession session) : IGraphService
     private const int MaxPaths = 20;
     private const string NotGroup = "('user', 'service_account', 'computer', 'application', 'guest')";
 
-    private sealed record Item(Guid ResourceId, long Mask, IReadOnlyList<Guid>? BroadVia, bool Owner, DateTimeOffset? ComputedAt);
-
     private sealed record Grant(Guid ResourceId, Guid Trustee, string TrusteeKind, bool Broad, string? Sid, string? Name, JsonObject Properties, DateTimeOffset GrantedAt)
     {
         public long Mask => Properties["rawMask"] is JsonValue m && m.TryGetValue<long>(out var raw) ? raw : AccessRights.MaskOf(Rights);
@@ -47,72 +45,123 @@ public sealed class GraphService(TenantSession session) : IGraphService
 
     public async Task<GraphPage<AccessibleResource>> EffectiveAccess(Guid identityId, EffectiveAccessQuery query, CancellationToken ct)
     {
-        var items = await ItemsAsync(identityId, ct);
-        var refs = await ResourcesAsync(items.Select(i => i.ResourceId), ct);
-        var list = items.Where(i => refs.ContainsKey(i.ResourceId) && refs[i.ResourceId].Kind != "share")
-            .Select(i => (Item: i, Resource: refs[i.ResourceId]))
-            .Where(x => query.DataSourceIds is not { Count: > 0 } || query.DataSourceIds.Contains(x.Resource.DataSourceId))
-            .Where(x => query.ResourceKinds is not { Count: > 0 } || query.ResourceKinds.Contains(x.Resource.Kind))
-            .Where(x => RightsLevel.From(AccessRights.Names(x.Item.Mask)) >= query.MinimumLevel)
-            .OrderBy(x => x.Resource.Path, StringComparer.Ordinal)
-            .Select(x => new AccessibleResource(x.Resource, AccessRights.Names(x.Item.Mask), x.Item.BroadVia, x.Item.Owner ? "owner" : null, x.Item.ComputedAt))
-            .ToList();
-        return Page(list, query.Page);
+        var filter = new ReachableRootsFilter(query.DataSourceIds, null, query.ResourceKinds, query.MinimumLevel);
+        var (total, rows) = await ReachPageAsync(identityId, filter, false, "path collate \"C\", id", query.Page, ct);
+        return PageOf(rows.Select(r => new AccessibleResource(r.Resource, AccessRights.Names(r.Mask), r.BroadVia, r.Owner ? "owner" : null, r.ComputedAt)).ToList(),
+            query.Page, total);
     }
 
-    /// <summary>Every resource the identity reaches: its own rows with rights, the class rows where it has none, and what it owns.</summary>
-    private async Task<List<Item>> ItemsAsync(Guid identityId, CancellationToken ct)
-    {
-        var items = new Dictionary<Guid, Item>();
-        await using (var command = await session.CommandAsync(
-            """
-            select e.resource_id, e.mask, null::uuid[], e.computed_at
+    /// <summary>A resource the identity reaches, as <see cref="ReachSql"/> gives it.</summary>
+    private sealed record Reached(ResourceRef Resource, long Mask, IReadOnlyList<Guid>? BroadVia, bool Owner, DateTimeOffset? ComputedAt, bool Direct);
+
+    /// <summary>
+    /// Every resource the identity ($1) reaches: its own rows with rights, the class rows where it has none, and what it owns, directly or
+    /// through a group. $2 and $3 are the roots whose Owner Rights entries decide the owner's rights, with what they give. Filtered in the
+    /// database, because an administrator reaches every root there is (A-COLL-14). The level is that of <c>RightsLevel.From</c>. Shares are
+    /// left out.
+    /// </summary>
+    private const string ReachSql =
+        """
+        with stored as (
+            select e.resource_id, e.mask, null::uuid[] as broad_via, e.computed_at
             from core.effective_access e where e.identity_id = $1 and e.mask <> 0
             union all
             select e.resource_id, e.mask, e.broad_signature, e.computed_at
-            from core.effective_access e join core.identities i on i.id = $1
-            where e.identity_id is null and i.broad_class_id = any(e.broad_class_ids)
+            from core.effective_access e
+            where e.broad_class_ids @> array[(select broad_class_id from core.identities where id = $1)]
               and not exists (select 1 from core.effective_access o where o.resource_id = e.resource_id and o.identity_id = $1)
-            """, ct, identityId))
-        await using (var reader = await command.ExecuteReaderAsync(ct))
+        ),
+        owned as (
+            select r.id as resource_id, coalesce(o.mask, 393216) as mask
+            from core.resources r left join unnest($2::uuid[], $3::bigint[]) o (root, mask) on o.root = coalesce(r.permission_root_id, r.id)
+            where r.deleted_at is null and coalesce(o.mask, 393216) <> 0
+              and (r.owner_identity_id = $1 or r.owner_identity_id in (select group_id from core.nested_membership where member_id = $1))
+        ),
+        reach as (
+            select coalesce(s.resource_id, o.resource_id) as resource_id, coalesce(s.mask, 0) | coalesce(o.mask, 0) as mask, s.broad_via,
+                   o.resource_id is not null as owner, s.computed_at
+            from stored s full join owned o on o.resource_id = s.resource_id
+        ),
+        leveled as (
+            select *, case when mask & x'0C0000'::bigint <> 0 then 3 when mask & x'010046'::bigint <> 0 then 2 when mask & x'21'::bigint <> 0 then 1 else 0 end as level
+            from reach
+        ),
+        found as materialized (
+            select r.id, r.kind, r.path, r.name, r.data_source_id, l.mask, l.level, l.broad_via, l.owner, l.computed_at, d.id is not null as direct
+            from leveled l
+            join core.resources r on r.id = l.resource_id and r.deleted_at is null and r.kind <> 'share'
+            left join (select distinct to_id as id from core.edges where from_id = $1 and kind = 'has_permission' and valid_to is null) d on d.id = r.id
+            where l.level >= $4
+              and ($5::uuid[] is null or r.data_source_id = any($5::uuid[]))
+              and ($6::text[] is null or r.data_source_id in (select id from core.data_sources where kind = any($6::text[])))
+              and ($7::text[] is null or r.kind = any($7::text[]))
+              and (not $8 or l.broad_via is not null)
+              and (not $9 or d.id is not null)
+              and (not $10 or r.permission_root_id = r.id)
+        )
+        """;
+
+    private async Task<Npgsql.NpgsqlCommand> ReachCommandAsync(Guid identityId, ReachableRootsFilter filter, bool rootsOnly, string select, CancellationToken ct)
+    {
+        var (roots, masks) = await OwnerRightsRootsAsync(identityId, ct);
+        return await session.CommandAsync(ReachSql + "\n" + select, ct, identityId, roots, masks, (int)filter.MinimumLevel,
+            filter.DataSourceIds is { Count: > 0 } ids ? ids.ToArray() : null, filter.DataSourceKinds is { Count: > 0 } sourceKinds ? sourceKinds.ToArray() : null,
+            filter.ResourceKinds is { Count: > 0 } kinds ? kinds.ToArray() : null, filter.ViaBroadOnly, filter.DirectOnly, rootsOnly);
+    }
+
+    /// <summary>One page of what the identity reaches in the order given, and how many there are in all.</summary>
+    private async Task<(long Total, List<Reached> Rows)> ReachPageAsync(Guid identityId, ReachableRootsFilter filter, bool rootsOnly, string order, PageRequest? page,
+        CancellationToken ct)
+    {
+        var (number, size) = Bounds(page);
+        var rows = new List<Reached>();
+        long total = 0;
+        await using var command = await ReachCommandAsync(identityId, filter, rootsOnly,
+            $"""
+            select t.total, p.id, p.kind, p.path, p.name, p.data_source_id, p.mask, p.broad_via, p.owner, p.computed_at, p.direct
+            from (select count(*) as total from found) t
+            left join (select * from found order by {order} limit {size} offset {(number - 1L) * size}) p on true
+            order by {order}
+            """, ct);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
         {
-            while (await reader.ReadAsync(ct))
+            total = reader.GetInt64(0);
+            if (!reader.IsDBNull(1))
             {
-                var resource = reader.GetGuid(0);
-                items[resource] = new Item(resource, reader.GetInt64(1), reader.IsDBNull(2) ? null : reader.GetFieldValue<Guid[]>(2), false, reader.GetFieldValue<DateTimeOffset>(3));
+                rows.Add(new Reached(new ResourceRef(reader.GetGuid(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetGuid(5)),
+                    reader.GetInt64(6), reader.IsDBNull(7) ? null : reader.GetFieldValue<Guid[]>(7), reader.GetBoolean(8),
+                    reader.IsDBNull(9) ? null : reader.GetFieldValue<DateTimeOffset>(9), reader.GetBoolean(10)));
             }
         }
 
-        // What the identity owns, directly or through a group it is in.
-        var owned = new List<Guid>();
+        return (total, rows);
+    }
+
+    /// <summary>The roots of what the identity owns that hold Owner Rights entries, and what those entries give the owner.</summary>
+    private async Task<(Guid[] Roots, long[] Masks)> OwnerRightsRootsAsync(Guid identityId, CancellationToken ct)
+    {
+        var entries = new List<Grant>();
         await using (var command = await session.CommandAsync(
             """
-            select r.id from core.resources r
-            where r.deleted_at is null
-              and (r.owner_identity_id = $1 or r.owner_identity_id in (select group_id from core.nested_membership where member_id = $1))
-            """, ct, identityId))
+            select e.to_id, e.from_id, i.kind, i.sid, i.name, e.properties::text, e.valid_from
+            from core.identities i join core.edges e on e.from_id = i.id and e.kind = 'has_permission' and e.valid_to is null
+            where i.sid = $2 and e.properties ->> 'source' <> 'share' and exists (
+                select 1 from core.resources r where r.permission_root_id = e.to_id and r.deleted_at is null
+                  and (r.owner_identity_id = $1 or r.owner_identity_id in (select group_id from core.nested_membership where member_id = $1)))
+            """, ct, identityId, OwnerRightsSid))
         await using (var reader = await command.ExecuteReaderAsync(ct))
         {
             while (await reader.ReadAsync(ct))
             {
-                owned.Add(reader.GetGuid(0));
+                entries.Add(new Grant(reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2), false, reader.GetString(3), reader.GetString(4),
+                    JsonNode.Parse(reader.GetString(5))!.AsObject(), reader.GetFieldValue<DateTimeOffset>(6)));
             }
         }
 
-        foreach (var resource in owned)
-        {
-            var mask = await OwnerRightsAsync(resource, ct);
-            if (mask == 0)
-            {
-                continue;
-            }
-
-            items[resource] = items.TryGetValue(resource, out var existing)
-                ? existing with { Mask = existing.Mask | mask, Owner = true }
-                : new Item(resource, mask, null, true, null);
-        }
-
-        return [.. items.Values];
+        var roots = entries.GroupBy(e => e.ResourceId)
+            .Select(g => (Root: g.Key, Mask: AccessWalk.Walk(g.Select(e => e.Access), g.Select(e => e.Trustee).ToHashSet()).Granted)).ToList();
+        return (roots.Select(r => r.Root).ToArray(), roots.Select(r => r.Mask).ToArray());
     }
 
     /// <summary>
@@ -156,12 +205,14 @@ public sealed class GraphService(TenantSession session) : IGraphService
         }
 
         // The members each signature row covers: identities of its classes without a row of their own.
+        // Their names are read with them: with the broad principals expanded this is everybody, and only one page of them is shown.
         var covered = new List<(Guid Identity, int Signature)>();
+        var names = new Dictionary<Guid, string>();
         for (var i = 0; i < signatures.Count; i++)
         {
             await using var command = await session.CommandAsync(
                 $"""
-                select i.id from core.identities i
+                select i.id, i.name from core.identities i
                 where i.broad_class_id = any($1::uuid[]) and i.deleted_at is null and i.kind in {NotGroup}
                   and not exists (select 1 from core.effective_access o where o.resource_id = $2 and o.identity_id = i.id)
                 """, ct, signatures[i].Classes, rootId);
@@ -169,6 +220,7 @@ public sealed class GraphService(TenantSession session) : IGraphService
             while (await reader.ReadAsync(ct))
             {
                 covered.Add((reader.GetGuid(0), i));
+                names[reader.GetGuid(0)] = reader.GetString(1);
             }
         }
 
@@ -200,21 +252,29 @@ public sealed class GraphService(TenantSession session) : IGraphService
             }
         }
 
-        var refs = await IdentityRefsAsync(masks.Keys.Concat(signatures.SelectMany(s => s.Principals)), ct);
-        var holders = masks.Where(m => refs.ContainsKey(m.Key))
-            .Select(m => new AccessHolder(refs[m.Key], AccessRights.Names(m.Value.Mask), false, null, 0, m.Value.Owner ? "owner" : null, m.Value.At))
-            .OrderBy(h => h.Identity!.Name, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        if (!query.ExpandBroad)
+        foreach (var (id, identity) in await IdentityRefsAsync(masks.Keys.Where(k => !names.ContainsKey(k)), ct))
         {
-            for (var i = 0; i < signatures.Count; i++)
-            {
-                var principals = signatures[i].Principals.Where(refs.ContainsKey).Select(p => refs[p]).ToList();
-                holders.Add(new AccessHolder(null, AccessRights.Names(signatures[i].Mask), true, principals, covered.Count(c => c.Signature == i), null, signatures[i].At));
-            }
+            names[id] = identity.Name;
         }
 
-        return Page(holders, query.Page);
+        // The identities by name, then, unless they were expanded, the signature rows: the page is cut from the two together.
+        var (number, size) = Bounds(query.Page);
+        var skip = (number - 1L) * size;
+        var ordered = masks.Keys.Where(names.ContainsKey).OrderBy(k => names[k], StringComparer.OrdinalIgnoreCase).ToList();
+        var shown = skip >= ordered.Count ? [] : ordered.Skip((int)skip).Take(size).ToList();
+        var refs = await IdentityRefsAsync(shown.Concat(signatures.SelectMany(s => s.Principals)), ct);
+        var holders = shown.Where(refs.ContainsKey).Select(k => new AccessHolder(refs[k], AccessRights.Names(masks[k].Mask), false, null, 0, masks[k].Owner ? "owner" : null, masks[k].At))
+            .ToList();
+        var total = ordered.Count;
+        if (!query.ExpandBroad)
+        {
+            var rows = signatures.Select((s, i) => new AccessHolder(null, AccessRights.Names(s.Mask), true,
+                s.Principals.Where(refs.ContainsKey).Select(p => refs[p]).ToList(), covered.Count(c => c.Signature == i), null, s.At));
+            holders.AddRange(rows.Skip((int)Math.Clamp(skip - ordered.Count, 0, signatures.Count)).Take(size - shown.Count));
+            total += signatures.Count;
+        }
+
+        return PageOf(holders, query.Page, total);
     }
 
     private async Task<List<Guid>> OwnerIdentitiesAsync(Guid resourceId, CancellationToken ct)
@@ -380,24 +440,35 @@ public sealed class GraphService(TenantSession session) : IGraphService
 
     public async Task<GraphPage<NestedMember>> NestedMembers(Guid groupId, NestedMembersQuery query, CancellationToken ct)
     {
-        var rows = new List<(Guid Id, int Depth)>();
-        await using (var command = await session.CommandAsync(
+        var (number, size) = Bounds(query.Page);
+        var rows = new List<NestedMember>();
+        long total = 0;
+        await using var command = await session.CommandAsync(
             """
-            select n.member_id, n.depth from core.nested_membership n join core.identities i on i.id = n.member_id
-            where n.group_id = $1 and i.deleted_at is null and ($2::text[] is null or i.kind = any($2::text[]))
-              and ($3::int is null or n.depth <= $3) and (not $4 or n.depth = 1)
-            """, ct, groupId, query.Kinds is { Count: > 0 } k ? k.ToArray() : null, query.MaxDepth, query.DirectOnly))
-        await using (var reader = await command.ExecuteReaderAsync(ct))
+            with found as materialized (
+                select n.member_id as id, n.depth, upper(i.name) collate "C" as sort_name
+                from core.nested_membership n join core.identities i on i.id = n.member_id
+                where n.group_id = $1 and i.deleted_at is null and ($2::text[] is null or i.kind = any($2::text[]))
+                  and ($3::int is null or n.depth <= $3) and (not $4 or n.depth = 1)
+            )
+            select t.total, i.id, i.name, i.display_name, i.kind, i.sid, i.data_source_id, p.depth
+            from (select count(*) as total from found) t
+            left join (select * from found order by depth, sort_name, id limit $5 offset $6) p on true
+            left join core.identities i on i.id = p.id
+            order by p.depth, p.sort_name, p.id
+            """, ct, groupId, query.Kinds is { Count: > 0 } k ? k.ToArray() : null, query.MaxDepth, query.DirectOnly, size, (number - 1L) * size);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
         {
-            while (await reader.ReadAsync(ct))
+            total = reader.GetInt64(0);
+            if (!reader.IsDBNull(1))
             {
-                rows.Add((reader.GetGuid(0), reader.GetInt32(1)));
+                rows.Add(new NestedMember(new IdentityRef(reader.GetGuid(1), reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3), reader.GetString(4),
+                    reader.IsDBNull(5) ? null : reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetGuid(6)), reader.GetInt32(7)));
             }
         }
 
-        var refs = await IdentityRefsAsync(rows.Select(r => r.Id), ct);
-        return Page(rows.Select(r => new NestedMember(refs[r.Id], r.Depth)).OrderBy(m => m.Depth).ThenBy(m => m.Identity.Name, StringComparer.OrdinalIgnoreCase).ToList(),
-            query.Page);
+        return PageOf(rows, query.Page, total);
     }
 
     public async Task<GraphPage<GroupMembership>> GroupMemberships(Guid identityId, PageRequest page, CancellationToken ct)
@@ -429,75 +500,45 @@ public sealed class GraphService(TenantSession session) : IGraphService
             return null;
         }
 
-        var roots = await RootsAsync(identityId, new ReachableRootsFilter(DataSourceKinds: query.DataSourceKinds), ct);
-        int Level(RightsLevel level) => roots.Count(r => RightsLevel.From(r.Rights) == level);
+        // Counted in the database by everything the answer is broken down by; the sums are made here.
+        var roots = new List<(string Kind, Guid Source, int Level, bool Broad, bool Direct, int Count)>();
+        await using (var command = await ReachCommandAsync(identityId, new ReachableRootsFilter(DataSourceKinds: query.DataSourceKinds), true,
+            "select kind, data_source_id, level, broad_via is not null, direct, count(*)::int from found group by 1, 2, 3, 4, 5 order by 1, 2, 3, 4, 5", ct))
+        await using (var reader = await command.ExecuteReaderAsync(ct))
+        {
+            while (await reader.ReadAsync(ct))
+            {
+                roots.Add((reader.GetString(0), reader.GetGuid(1), reader.GetInt32(2), reader.GetBoolean(3), reader.GetBoolean(4), reader.GetInt32(5)));
+            }
+        }
+
+        int Level(RightsLevel level) => roots.Where(r => r.Level == (int)level).Sum(r => r.Count);
         var groups = await session.ScalarAsync<long[]>(
             "select array[count(*) filter (where depth = 1), count(*) filter (where depth > 1)] from core.nested_membership where member_id = $1", ct, identityId) ?? [0, 0];
         return new BlastRadius(
-            roots.Count,
-            roots.GroupBy(r => r.Kind).ToDictionary(g => g.Key, g => g.Count()),
-            roots.GroupBy(r => r.DataSourceId).Select(g => new DataSourceRoots(g.Key, g.Count())).ToList(),
+            roots.Sum(r => r.Count),
+            roots.GroupBy(r => r.Kind).ToDictionary(g => g.Key, g => g.Sum(r => r.Count)),
+            roots.GroupBy(r => r.Source).Select(g => new DataSourceRoots(g.Key, g.Sum(r => r.Count))).ToList(),
             new RightCounts(Level(RightsLevel.Read), Level(RightsLevel.Write), Level(RightsLevel.Full)),
             null,
-            roots.Count(r => r.BroadVia is not null),
-            roots.Count(r => r.Direct),
+            roots.Where(r => r.Broad).Sum(r => r.Count),
+            roots.Where(r => r.Direct).Sum(r => r.Count),
             new GroupCounts((int)groups[0], (int)groups[1]),
             (int)await session.ScalarAsync<long>("select count(*) from core.edges where kind = 'manages' and from_id = $1 and valid_to is null", ct, identityId),
             (int)await session.ScalarAsync<long>("select count(*) from core.resources where owner_identity_id = $1 and deleted_at is null", ct, identityId),
             privileged.Value);
     }
 
-    public async Task<GraphPage<ReachableRoot>> ReachableRoots(Guid identityId, ReachableRootsFilter filter, PageRequest page, CancellationToken ct) =>
-        Page(await RootsAsync(identityId, filter, ct), page);
-
     /// <summary>The roots in the identity's effective access (owned resources beneath a root are not roots), sorted by data source and path.</summary>
-    private async Task<List<ReachableRoot>> RootsAsync(Guid identityId, ReachableRootsFilter filter, CancellationToken ct)
+    public async Task<GraphPage<ReachableRoot>> ReachableRoots(Guid identityId, ReachableRootsFilter filter, PageRequest page, CancellationToken ct)
     {
-        var items = await ItemsAsync(identityId, ct);
-        var refs = await ResourcesAsync(items.Select(i => i.ResourceId), ct);
-        var rootIds = new HashSet<Guid>();
-        var direct = new HashSet<Guid>();
-        var sourceKinds = new Dictionary<Guid, string>();
-        await using (var command = await session.CommandAsync(
-            """
-            select r.id, r.permission_root_id = r.id, d.kind,
-                   exists (select 1 from core.edges e where e.kind = 'has_permission' and e.valid_to is null and e.to_id = r.id and e.from_id = $2)
-            from core.resources r join core.data_sources d on d.id = r.data_source_id where r.id = any($1::uuid[])
-            """, ct, items.Select(i => i.ResourceId).ToArray(), identityId))
-        await using (var reader = await command.ExecuteReaderAsync(ct))
+        var (total, rows) = await ReachPageAsync(identityId, filter, true, "data_source_id, path collate \"C\", id", page, ct);
+        return PageOf(rows.Select(r =>
         {
-            while (await reader.ReadAsync(ct))
-            {
-                var id = reader.GetGuid(0);
-                if (!reader.IsDBNull(1) && reader.GetBoolean(1))
-                {
-                    rootIds.Add(id);
-                }
-
-                sourceKinds[id] = reader.GetString(2);
-                if (reader.GetBoolean(3))
-                {
-                    direct.Add(id);
-                }
-            }
-        }
-
-        return items.Where(i => rootIds.Contains(i.ResourceId) && refs.ContainsKey(i.ResourceId) && refs[i.ResourceId].Kind != "share")
-            .Select(i =>
-            {
-                var r = refs[i.ResourceId];
-                var rights = AccessRights.Names(i.Mask);
-                return new ReachableRoot(r.Id, r.DataSourceId, r.Kind, r.Path, rights, RightsLevel.From(rights).ToString().ToLowerInvariant(), i.BroadVia,
-                    direct.Contains(r.Id));
-            })
-            .Where(r => filter.DataSourceIds is not { Count: > 0 } || filter.DataSourceIds.Contains(r.DataSourceId))
-            .Where(r => filter.DataSourceKinds is not { Count: > 0 } || filter.DataSourceKinds.Contains(sourceKinds[r.ResourceId]))
-            .Where(r => filter.ResourceKinds is not { Count: > 0 } || filter.ResourceKinds.Contains(r.Kind))
-            .Where(r => RightsLevel.From(r.Rights) >= filter.MinimumLevel)
-            .Where(r => !filter.ViaBroadOnly || r.BroadVia is not null)
-            .Where(r => !filter.DirectOnly || r.Direct)
-            .OrderBy(r => r.DataSourceId).ThenBy(r => r.Path, StringComparer.Ordinal)
-            .ToList();
+            var rights = AccessRights.Names(r.Mask);
+            return new ReachableRoot(r.Resource.Id, r.Resource.DataSourceId, r.Resource.Kind, r.Resource.Path, rights,
+                RightsLevel.From(rights).ToString().ToLowerInvariant(), r.BroadVia, r.Direct);
+        }).ToList(), page, total);
     }
 
     // ----- reporting lines -----
@@ -527,12 +568,23 @@ public sealed class GraphService(TenantSession session) : IGraphService
 
     // ----- shared reads -----
 
-    private static GraphPage<T> Page<T>(List<T> all, PageRequest? page)
+    private static (int Number, int Size) Bounds(PageRequest? page)
     {
         var p = page ?? new PageRequest();
-        var size = Math.Clamp(p.PageSize, 1, 500);
-        var number = Math.Max(1, p.Page);
+        return (Math.Max(1, p.Page), Math.Clamp(p.PageSize, 1, 500));
+    }
+
+    private static GraphPage<T> Page<T>(List<T> all, PageRequest? page)
+    {
+        var (number, size) = Bounds(page);
         return new GraphPage<T>(all.Skip((number - 1) * size).Take(size).ToList(), number, size, all.Count);
+    }
+
+    /// <summary>A page the database has already cut out.</summary>
+    private static GraphPage<T> PageOf<T>(List<T> rows, PageRequest? page, long total)
+    {
+        var (number, size) = Bounds(page);
+        return new GraphPage<T>(rows, number, size, total);
     }
 
     private async Task<List<Grant>> GrantsAsync(Guid resourceId, bool share, CancellationToken ct)
@@ -583,20 +635,6 @@ public sealed class GraphService(TenantSession session) : IGraphService
         {
             refs[reader.GetGuid(0)] = new IdentityRef(reader.GetGuid(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2), reader.GetString(3),
                 reader.IsDBNull(4) ? null : reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetGuid(5));
-        }
-
-        return refs;
-    }
-
-    private async Task<Dictionary<Guid, ResourceRef>> ResourcesAsync(IEnumerable<Guid> ids, CancellationToken ct)
-    {
-        var refs = new Dictionary<Guid, ResourceRef>();
-        await using var command = await session.CommandAsync(
-            "select id, kind, path, name, data_source_id from core.resources where id = any($1::uuid[]) and deleted_at is null", ct, ids.Distinct().ToArray());
-        await using var reader = await command.ExecuteReaderAsync(ct);
-        while (await reader.ReadAsync(ct))
-        {
-            refs[reader.GetGuid(0)] = new ResourceRef(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetGuid(4));
         }
 
         return refs;

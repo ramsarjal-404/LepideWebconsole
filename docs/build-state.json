@@ -236,19 +236,21 @@
         "D-M4-35 A failed connection test of a saved file server opens the error event core_connection_test_failed with the failed check's message; a later passing test clears it. 9.9.6 does not say how a failure at enrolment is shown.",
         "D-M4-36 A file server moved to another collector leaves its former installed collector enrolled with no source (it can be revoked from Collectors); only uninstall and removal revoke it.",
         "D-M4-37 Test connection in Modify tests the saved connection when nothing changed; changed details are tested as typed and need the password.",
-        "D-M4-38 PUT /data-sources/{id}/connection answers 422 when no password is sent and none is saved, for domains too (the job could never have succeeded). TC-CORE-24 used such a request, so it now sends a password; what it asserts is unchanged."
+        "D-M4-38 PUT /data-sources/{id}/connection answers 422 when no password is sent and none is saved, for domains too (the job could never have succeeded). TC-CORE-24 used such a request, so it now sends a password; what it asserts is unchanged.",
+        "D-M4-39: effective access is refreshed by three workers inside the one job, each with its own session and one transaction per root; the root's commit does not wait for the disk (its rows and its queue row are lost or kept together). The refreshed event can name up to 559 roots, not exactly 500.",
+        "D-M4-40: a root that fails is tried once a run, three runs at most, then stays in the queue with attempts and error (migration 0015); a new change to it starts the attempts afresh. The job result has failed and givenUp.",
+        "D-M4-41: effective-access, reachable-roots, blast-radius and nested-members are filtered, sorted and paged in the database. Names in nested-members sort by upper case in code-point order.",
+        "D-M4-42: performance budgets run in their own stage (build.ps1 performance), not in ci."
       ],
       "openItems": [
         "bulk update_agent still answers 422 \"not available yet\": it needs collector self-update from a signed package (core-collection.md 9.6), not built",
         "Lab fixtures for the file server (A-14, TC-COLL-12): WindowsFileServerEnvironment, NetShareEnum, AclReader and the Security log reads are verified only in the lab (Hyper-V lab, M2 lab item).",
         "Moved and renamed folders are not yet sent as resources records when their event is processed (§9.9.3 step 8 second sentence); the weekly reconcile and Scan now bring them up to date.",
         "A child resource whose parent is unknown is not given the source's root (9.7.3 step 3); it is attached when the parent arrives.",
-        "Permission-root propagation walks a resource's subtree once per record that changes its root: a scan of a deep tree costs n x depth row visits. Measure with A-COLL-14 before moving to a single pass per batch.",
+        "Permission-root propagation walks a resource's subtree once per record that changes its root: a scan of a deep tree costs n x depth row visits. A-COLL-14 measured the refresh and the reads, not this; measure with the ingestion runs (TC-COLL-29).",
         "core.graph.rebuild_closure (full rebuild of closure and classes) is not built; classes are kept current incrementally only.",
-        "Effective access rows are inserted one statement per row; measure with A-COLL-14 at 100,000 identities and move to COPY if needed.",
         "Graph asOf (effective-access history) is not built; the endpoints answer 422 for it.",
         "BlastRadius.bySensitivity is null until classification results exist (Identify module).",
-        "GraphService reads row by row for owner rights and member counts; measure with A-COLL-14 before the screens rely on large lists.",
         "GET /collectors/installer is not mapped: the Install agent dialog's Download installer gets 404 until the collector is packaged as a signed MSI (packaging, M11 release work).",
         "Add data source › Active Directory route (/settings/add-data-source/active-directory) is M2 and not built; its tile leads to Page not found.",
         "GT-02 and GT-03 (M4 exit) are written and wait for the Hyper-V lab (hard stop: IT's permission to enable Hyper-V, then Windows Server installed on dc01 and fs01). M4 cannot close until both pass with evidence.",
@@ -262,23 +264,27 @@
         "M4-D6 (sev 3, test): the new 07-file-server e2e spec had not yet run against a deployment: it ticked a row with check() on the design system's 1-pixel input (03-role-management clicks label.lf-check), named the built-in rule 'Temporary files' (it is 'Temporary and system files') and used tab and heading names that matched two elements. Each shown by the spec failing alone against a fresh installation; locators corrected, no assertion removed.",
         "M4-D7 (sev 2): a running collector was not told when a source was added, started, stopped, removed, moved or given a new password, or when a domain's audit options or controllers changed; only file audit policy changes moved the configuration tag. Shown by FileServerConnectionTests (two tests failed with an unchanged tag), then fixed (D-M4-34).",
         "M4-D8 (sev 2): Scan now and Check native auditing always failed for a file server (the job joined only core.directory_domains; the collector refused a permissions scan and could check only a domain). The fix and its tests (two integration, two unit) were written together; both integration tests were then run against the previous code (76778a4) and failed there.",
-        "M4-D9 (sev 3): Modify said 'Changes saved' when a remote file server was switched to its own collector and nothing was saved, and its Test connection ignored the typed details. Web tests failed first, then fixed."
+        "M4-D9 (sev 3): Modify said 'Changes saved' when a remote file server was switched to its own collector and nothing was saved, and its Test connection ignored the typed details. Web tests failed first, then fixed.",
+        "M4-D10 (sev 2): refreshing every root of a tenant with 100,000 identities and 100,000 roots needed 2,613 s of work against 700 s (15 minutes at 50 s a minute): deletes by resource_id scanned the whole table (partial index), rows were inserted one by one, member groups were read in full, one root at a time. Shown by A_COLL_14 (failed first); fixed with migration 0015, COPY, a leaner member query and three workers: 462 s on a table already full (3.6 million rows).",
+        "M4-D11 (sev 2): one root that could not be computed stopped the effective access queue for good, because it stayed first in it. Shown by A_root_that_cannot_be_computed_is_tried_three_times_and_does_not_hold_up_the_others (failed first), then fixed (D-M4-40).",
+        "M4-D12 (sev 2): graph reads for an administrator who reaches every root took up to 2.0 s at the 95th percentile against 500 ms, and what an identity owns cost two queries for each resource. Shown by Graph_reads_of_a_large_tenant (failed first), then fixed (D-M4-41): slowest read now 434 ms."
       ]
     }
   },
   "lastGate": {
     "at": "2026-12-24",
-    "commit": "M4 phase 8 file server connection",
+    "commit": "M4 phase 9 performance at 100,000 identities",
     "stages": {
       "restore": "passed",
       "lint": "passed",
       "build": "passed",
       "unit": "361 passed (web 99)",
       "architecture": "30 passed",
-      "integration": "261 passed, run as four parallel parts (Category=Lab excluded: GT-02 and GT-03 need the lab)",
+      "integration": "263 passed, run as four parallel parts (Category=Lab excluded: GT-02 and GT-03 need the lab)",
       "contract": "1 passed",
       "e2e": "38 passed",
-      "deploy": "passed"
+      "deploy": "passed",
+      "performance": "2 passed (refresh 462 s of 700 s; slowest read 434 ms of 500 ms)"
     }
   },
   "openDefects": [

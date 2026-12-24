@@ -82,4 +82,46 @@ public sealed class EffectiveAccessTests(ServerFixture server) : IClassFixture<S
         Assert.Equal("own:", await AccessAsync(lab, "v:2", "okafor"));
         Assert.Equal("own:modify", await AccessAsync(lab, "v:2", "ann"));
     }
+
+    [Fact]
+    public async Task A_root_that_cannot_be_computed_is_tried_three_times_and_does_not_hold_up_the_others()
+    {
+        var lab = await GraphLab.BuildAsync(server);
+        using var _ = lab.Collector;
+        var broken = await ScalarAsync<Guid>("select id from core.resources where data_source_id = $1 and source_key = 'v:2'", lab.Files);
+        var good = await ScalarAsync<Guid>("select id from core.resources where data_source_id = $1 and source_key = 'v:3'", lab.Files);
+        Task Exec(string sql, params object[] values) => TestUsers.ExecOn(server, server.TenantA, sql, values);
+        Task QueueAsync(Guid root, int minute) => Exec(
+            "insert into core.effective_access_queue (resource_id, priority, queued_at) values ($1, 0, $2)", root, Now.AddMinutes(minute));
+
+        // An entry the calculator cannot read, on the root that is first in the queue.
+        await Exec("update core.edges set properties = properties || '{\"ordinal\": \"x\"}' where to_id = $1 and kind = 'has_permission'", broken);
+        await Exec("delete from core.effective_access where resource_id = $1", good);
+        await QueueAsync(broken, -10);
+        await QueueAsync(good, -5);
+
+        var first = await RunLaneAsync(server, GraphLab.RefreshJob, lab.Files);
+        Assert.Equal("own:", await AccessAsync(lab, "v:3", "okafor"));
+        Assert.Equal(1, first!["refreshed"]!.GetValue<int>());
+        Assert.Equal(1, first["failed"]!.GetValue<int>());
+
+        // What was stored for the broken root is kept, and after the third try it is left alone, with its error.
+        Assert.Equal("own:modify", await AccessAsync(lab, "v:2", "ann"));
+        await RunLaneAsync(server, GraphLab.RefreshJob, lab.Files);
+        await RunLaneAsync(server, GraphLab.RefreshJob, lab.Files);
+        var fourth = await RunLaneAsync(server, GraphLab.RefreshJob, lab.Files);
+        Assert.Equal(0, fourth!["failed"]!.GetValue<int>());
+        Assert.Equal(1L, fourth["givenUp"]!.GetValue<long>());
+        Assert.Equal(1L, await ScalarAsync<long>("select count(*) from core.effective_access_queue where resource_id = $1 and attempts = 3 and error <> ''", broken));
+
+        // A later change to the root gives it a fresh start.
+        await Exec("update core.edges set properties = properties || '{\"ordinal\": 0}' where to_id = $1 and kind = 'has_permission' and not (properties ->> 'allow')::bool", broken);
+        await Exec("update core.edges set properties = properties || '{\"ordinal\": 1}' where to_id = $1 and kind = 'has_permission' and (properties ->> 'allow')::bool", broken);
+        await StageAsync(lab.Collector, lab.Directory, "memberships", 2,
+            [new { op = "remove", groupKey = "guid-Payroll-Team", member = new { sourceKey = "guid-okafor" }, observedAt = Now.AddMinutes(-5) }]);
+        await StateAsync(server, lab.Directory);
+        await RunLaneAsync(server, GraphLab.RefreshJob, lab.Files);
+        Assert.Equal("own:", await AccessAsync(lab, "v:2", "okafor"));
+        Assert.Equal(0L, await ScalarAsync<long>("select count(*) from core.effective_access_queue"));
+    }
 }

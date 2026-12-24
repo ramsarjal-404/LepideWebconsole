@@ -4,7 +4,7 @@ namespace Lepide.Core.Graph;
 
 /// <summary>
 /// <c>core.effective_access_queue</c> (core-collection.md §9.14.5): the permission roots to recompute. A root queued again keeps its place and
-/// takes the higher priority; a resource that is not a root when its turn comes has its rows removed.
+/// takes the higher priority, and starts its attempts afresh; a resource that is not a root when its turn comes has its rows removed.
 /// </summary>
 public static class EffectiveAccessQueue
 {
@@ -18,7 +18,7 @@ public static class EffectiveAccessQueue
                 """
                 insert into core.effective_access_queue (resource_id, priority, queued_at)
                 select distinct unnest($1::uuid[]), $2, $3
-                on conflict (resource_id) do update set priority = least(core.effective_access_queue.priority, excluded.priority)
+                on conflict (resource_id) do update set priority = least(core.effective_access_queue.priority, excluded.priority), attempts = 0, error = null
                 """, ct, resources.ToArray(), priority, now);
 
     /// <summary>
@@ -42,7 +42,7 @@ public static class EffectiveAccessQueue
                     union
                     select r.id from core.resources r join tree t on t.id = r.id where r.permission_root_id = r.id
                 ) q
-                on conflict (resource_id) do update set priority = least(core.effective_access_queue.priority, excluded.priority)
+                on conflict (resource_id) do update set priority = least(core.effective_access_queue.priority, excluded.priority), attempts = 0, error = null
                 """, ct, resources.ToArray(), priority, now, sharesOnly);
 
     /// <summary>
