@@ -26,6 +26,7 @@ import { api } from '../../../shared/api/client';
 import type { components } from '../../../shared/api/schema';
 import { SettingsPage } from '../../../shared/settings-layout/SettingsLayout';
 import { daysCovered, tenantDaysToInstants, tenantNow, toTenantTime } from '../../../shared/time/tenantTime';
+import { useDebounced } from '../../../shared/ui/useDebounced';
 
 type Item = components['schemas']['AuditLogItem'];
 type Entry = components['schemas']['AuditLogEntry'];
@@ -52,15 +53,6 @@ export function integrityText(result: components['schemas']['AuditIntegrity'], t
   return result.reason === 'truncated_or_rewritten'
     ? `The audit log failed its integrity check on ${when}. Entries recorded up to that check are missing or have been replaced.`
     : `The audit log failed its integrity check on ${when}. Entry ${(result.firstBadSeq ?? 0).toLocaleString('en-GB')} or a later entry may have been changed.`;
-}
-
-function useDebounced(value: string, delay: number): string {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const t = window.setTimeout(() => setDebounced(value), delay);
-    return () => window.clearTimeout(t);
-  }, [value, delay]);
-  return debounced;
 }
 
 /** A search filter is sent with 2 or more characters; an emptied field clears it (§2.2). */

@@ -56,7 +56,7 @@ test('TC-LOGIN-12 "Forgot password?" explains who resets a password', async ({ p
   await expect(page).toHaveURL(/\/login$/);
 });
 
-test('first sign-in enrols a second factor; TC-LOGIN-03 Continue needs the box ticked; TC-HOME-12 Home before any module', async ({ page }) => {
+test('first sign-in enrols a second factor; TC-LOGIN-03 Continue needs the box ticked; Home shows the built module', async ({ page }) => {
   await page.goto('/login');
   await page.getByLabel('Email').fill(adminEmail);
   await page.getByLabel('Password', { exact: true }).fill(adminPassword);
@@ -76,8 +76,9 @@ test('first sign-in enrols a second factor; TC-LOGIN-03 Continue needs the box t
 
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole('heading', { name: /^Good (morning|afternoon|evening), / })).toBeVisible();
-  await expect(page.getByText('No modules are available')).toBeVisible();
-  await expect(page.getByText('Open a module below.')).toHaveCount(0);
+  await expect(page.getByText('Open a module below.')).toBeVisible();
+  await expect(page.getByText('No modules are available')).toHaveCount(0);
+  await expect(page.getByText('Track user interactions to sensitive data and key infrastructure.')).toBeVisible();
   await expect(page.getByText('AI Shield')).toHaveCount(0);
   await expectAccessible(page, 'Home');
 });

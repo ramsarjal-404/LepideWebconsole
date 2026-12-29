@@ -42,7 +42,7 @@ export function HomePage({ now = new Date() }: { now?: Date }) {
               Security modules<span>{tiles.length}</span>
             </h3>
             {tiles.map((t) => (
-              <Link key={t.key} to={t.to} className={`lf-card mod mod--${t.key}`} aria-label={t.name}>
+              <Link key={t.key} to={t.to} className={`lf-card mod mod--${t.key}`}>
                 <div className="mod__top">
                   <span className="mod__ic">
                     <ModuleIcon name={t.icon} size={20} />

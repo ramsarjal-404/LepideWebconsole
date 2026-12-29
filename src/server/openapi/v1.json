@@ -2703,6 +2703,82 @@
           }
         }
       }
+    },
+    "/api/v1/auditor/events": {
+      "get": {
+        "tags": [
+          "Auditor"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditEventPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auditor/events/{id}": {
+      "get": {
+        "tags": [
+          "Auditor"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "occurredAt",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditEventDetail"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auditor/sources": {
+      "get": {
+        "tags": [
+          "Auditor"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditedSourceList"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3092,6 +3168,275 @@
               "null",
               "boolean"
             ]
+          }
+        }
+      },
+      "AuditedSource": {
+        "required": [
+          "dataSourceId",
+          "name",
+          "kind",
+          "status",
+          "statusDetail",
+          "audited",
+          "eventsFrom",
+          "activityFrom",
+          "stateFrom",
+          "lastEventAt",
+          "gaps"
+        ],
+        "type": "object",
+        "properties": {
+          "dataSourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "statusDetail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "audited": {
+            "type": "boolean"
+          },
+          "eventsFrom": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "activityFrom": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "stateFrom": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "lastEventAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "gaps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditedSourceGap"
+            }
+          }
+        }
+      },
+      "AuditedSourceGap": {
+        "required": [
+          "from",
+          "to",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "AuditedSourceList": {
+        "required": [
+          "items",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditedSource"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "AuditEventDetail": {
+        "required": [
+          "event",
+          "changes",
+          "process",
+          "raw",
+          "sourceRecords"
+        ],
+        "type": "object",
+        "properties": {
+          "event": {
+            "$ref": "#/components/schemas/AuditEventItem"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventChange"
+            }
+          },
+          "process": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "raw": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/JsonElement"
+              }
+            ]
+          },
+          "sourceRecords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "AuditEventItem": {
+        "required": [
+          "id",
+          "occurredAt",
+          "receivedAt",
+          "dataSource",
+          "category",
+          "operation",
+          "outcome",
+          "timeSuspect",
+          "what",
+          "statement",
+          "actor",
+          "target",
+          "where",
+          "fromHost",
+          "fromIp"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "dataSource": {
+            "$ref": "#/components/schemas/EventSource"
+          },
+          "category": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "timeSuspect": {
+            "type": "boolean"
+          },
+          "what": {
+            "type": "string"
+          },
+          "statement": {
+            "type": "string"
+          },
+          "actor": {
+            "$ref": "#/components/schemas/EventActor"
+          },
+          "target": {
+            "$ref": "#/components/schemas/EventTarget"
+          },
+          "where": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fromHost": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fromIp": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AuditEventPage": {
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total",
+          "totalIsEstimate"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditEventItem"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalIsEstimate": {
+            "type": "boolean"
           }
         }
       },
@@ -4165,6 +4510,128 @@
           },
           "installCommand": {
             "type": "string"
+          }
+        }
+      },
+      "EventActor": {
+        "required": [
+          "identityId",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "identityId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "EventChange": {
+        "required": [
+          "attribute",
+          "attributeLabel",
+          "old",
+          "new"
+        ],
+        "type": "object",
+        "properties": {
+          "attribute": {
+            "type": "string"
+          },
+          "attributeLabel": {
+            "type": "string"
+          },
+          "old": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "new": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "EventSource": {
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          }
+        }
+      },
+      "EventTarget": {
+        "required": [
+          "kind",
+          "identityId",
+          "resourceId",
+          "class",
+          "path",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "identityId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "resourceId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "class": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "path": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -6464,6 +6931,9 @@
     },
     {
       "name": "Resources"
+    },
+    {
+      "name": "Auditor"
     }
   ]
 }

@@ -38,7 +38,7 @@ public sealed class LicenceTests(ServerFixture server) : IClassFixture<ServerFix
         Assert.Equal("active", licence.GetProperty("status").GetString());
         Assert.Equal("development", licence.GetProperty("kind").GetString());
         Assert.Equal("LEPIDE-DEVELOPMENT", licence.GetProperty("licenceId").GetString());
-        Assert.All(licence.GetProperty("modules").EnumerateArray(), m => Assert.False(m.GetProperty("licensed").GetBoolean()));
+        Assert.Equal(["auditor"], licence.GetProperty("modules").EnumerateArray().Where(m => m.GetProperty("licensed").GetBoolean()).Select(m => m.GetProperty("key").GetString()));
         Assert.Equal("active", session.GetProperty("licence").GetProperty("status").GetString());
         Assert.False(session.GetProperty("licence").GetProperty("readOnly").GetBoolean());
     }

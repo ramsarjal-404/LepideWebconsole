@@ -1,7 +1,8 @@
 import { EmptyState, LepideProvider, ThemeProvider, ToastProvider, TooltipHost, type LinkProps } from '@lepide/ds-react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link, RouterProvider, createBrowserRouter, createMemoryRouter, type RouteObject } from 'react-router';
+import { Link, Navigate, RouterProvider, createBrowserRouter, createMemoryRouter, type RouteObject } from 'react-router';
+import { FILE_ACTIVITY_ROUTE, FileActivityPage } from '../modules/auditor/reports/FileActivityPage';
 import { EnrolPage } from '../modules/core/login/EnrolPage';
 import { HelpPage } from '../modules/core/login/HelpPage';
 import { LoginPage } from '../modules/core/login/LoginPage';
@@ -35,6 +36,9 @@ export const routes: RouteObject[] = [
     element: <ConsoleShell />,
     children: [
       { path: '/', element: <HomePage /> },
+      // Auditor's first report; /auditor becomes the report hub when the reporting engine is built (M3).
+      { path: '/auditor', element: <Navigate to={FILE_ACTIVITY_ROUTE} replace /> },
+      { path: FILE_ACTIVITY_ROUTE, element: <FileActivityPage /> },
       { path: '/settings', element: <SettingsIndex /> },
       { path: '/settings/add-data-source', element: <AddDataSourcePage /> },
       { path: '/settings/add-data-source/file-server', element: <FileServersTab /> },

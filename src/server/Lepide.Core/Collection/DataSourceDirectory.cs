@@ -23,4 +23,18 @@ public sealed class DataSourceDirectory(TenantSession session) : IDataSourceDire
 
         return found;
     }
+
+    public async Task<IReadOnlyList<DataSourceState>> ListAsync(CancellationToken ct)
+    {
+        var all = new List<DataSourceState>();
+        await using var command = await session.CommandAsync(
+            "select id, kind, name, status, status_detail from core.data_sources where removed_at is null order by lower(name), id", ct);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+            all.Add(new DataSourceState(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4)));
+        }
+
+        return all;
+    }
 }

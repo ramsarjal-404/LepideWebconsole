@@ -22,3 +22,6 @@ window.matchMedia ??= ((query: string) =>
     dispatchEvent: () => false,
   }) as MediaQueryList) as typeof window.matchMedia;
 HTMLCanvasElement.prototype.getContext = (() => null) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+
+// An open Dropdown scrolls to its chosen option; jsdom has no layout to scroll.
+Element.prototype.scrollIntoView ??= () => {};

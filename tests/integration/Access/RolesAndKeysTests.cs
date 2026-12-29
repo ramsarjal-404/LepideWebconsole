@@ -57,8 +57,8 @@ public sealed class RolesAndKeysTests(ServerFixture server) : IClassFixture<Serv
         Assert.True(security.GetProperty("highImpact").GetBoolean());
         Assert.Equal("core", security.GetProperty("module").GetString());
         var analyst = roles.GetProperty("items").EnumerateArray().Single(r => r.GetProperty("name").GetString() == "Analyst");
-        // core-collection.md §5 adds identities, resources and graph to the Analyst role.
-        Assert.Equal(["core.graph.query", "core.home.view", "core.identities.view", "core.jobs.view", "core.resources.view"], analyst.GetProperty("permissionKeys").EnumerateArray().Select(p => p.GetString()!).Order().ToArray());
+        // core-collection.md §5 adds identities, resources and graph to the Analyst role; auditor.md §5 its reports and events.
+        Assert.Equal(["auditor.events.view", "auditor.reports.view", "core.graph.query", "core.home.view", "core.identities.view", "core.jobs.view", "core.resources.view"], analyst.GetProperty("permissionKeys").EnumerateArray().Select(p => p.GetString()!).Order().ToArray());
     }
 
     [Fact]

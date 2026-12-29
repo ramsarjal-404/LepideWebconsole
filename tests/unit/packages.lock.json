@@ -543,6 +543,13 @@
           "xunit.extensibility.core": "[2.9.3]"
         }
       },
+      "lepide.auditor": {
+        "type": "Project",
+        "dependencies": {
+          "Lepide.Contracts": "[1.0.0, )",
+          "Lepide.Infrastructure": "[1.0.0, )"
+        }
+      },
       "lepide.classification": {
         "type": "Project"
       },

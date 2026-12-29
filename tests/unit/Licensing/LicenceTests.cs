@@ -102,7 +102,7 @@ public sealed class LicenceTests
     }
 
     [Fact]
-    public void TC_CORE_45_the_committed_development_licence_lists_no_modules_at_M1_and_only_a_development_build_accepts_it()
+    public void TC_CORE_45_the_committed_development_licence_lists_the_built_modules_and_only_a_development_build_accepts_it()
     {
         var file = File.ReadAllBytes(Path.Combine(RepositoryRoot(), "tests", "fixtures", "licences", "development.lic"));
         var licence = LicenceCodec.Parse(file);
@@ -110,7 +110,7 @@ public sealed class LicenceTests
         var accepted = LicenceVerifier.Verify(licence, LicenceKeys.Trusted, Context(allowDevelopment: true));
 
         Assert.Equal("development", accepted.Kind);
-        Assert.Empty(accepted.Modules); // M1 and M2: no module exists yet (07-BUILD-ORDER.md)
+        Assert.Equal(["auditor"], accepted.Modules); // the modules built so far
         Assert.All(accepted.Limits.Values, Assert.Null);
         Assert.Equal("validation.licence_signature", CodeOf(() => LicenceVerifier.Verify(licence, LicenceKeys.Trusted, Context(allowDevelopment: false))));
         // A release build trusts no development key at all.

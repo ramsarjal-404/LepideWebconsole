@@ -3783,6 +3783,115 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auditor/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AuditEventPage"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auditor/events/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    occurredAt?: string;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AuditEventDetail"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auditor/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AuditedSourceList"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3859,6 +3968,73 @@ export interface components {
             apiKey: null | components["schemas"]["ApiKeyItem"];
             key: null | string;
             secretAlreadyReturned: null | boolean;
+        };
+        AuditedSource: {
+            /** Format: uuid */
+            dataSourceId: string;
+            name: string;
+            kind: string;
+            status: string;
+            statusDetail: null | string;
+            audited: boolean;
+            /** Format: date-time */
+            eventsFrom: null | string;
+            /** Format: date-time */
+            activityFrom: null | string;
+            /** Format: date-time */
+            stateFrom: null | string;
+            /** Format: date-time */
+            lastEventAt: null | string;
+            gaps: components["schemas"]["AuditedSourceGap"][];
+        };
+        AuditedSourceGap: {
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+            reason: string;
+        };
+        AuditedSourceList: {
+            items: components["schemas"]["AuditedSource"][];
+            /** Format: int32 */
+            total: number;
+        };
+        AuditEventDetail: {
+            event: components["schemas"]["AuditEventItem"];
+            changes: components["schemas"]["EventChange"][];
+            process: null | string;
+            raw: null | components["schemas"]["JsonElement"];
+            sourceRecords: string[];
+        };
+        AuditEventItem: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            occurredAt: string;
+            /** Format: date-time */
+            receivedAt: string;
+            dataSource: components["schemas"]["EventSource"];
+            category: string;
+            operation: string;
+            outcome: string;
+            timeSuspect: boolean;
+            what: string;
+            statement: string;
+            actor: components["schemas"]["EventActor"];
+            target: components["schemas"]["EventTarget"];
+            where: null | string;
+            fromHost: null | string;
+            fromIp: null | string;
+        };
+        AuditEventPage: {
+            items: components["schemas"]["AuditEventItem"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int64 */
+            total: number;
+            totalIsEstimate: boolean;
         };
         AuditIntegrity: {
             /** Format: date-time */
@@ -4101,6 +4277,33 @@ export interface components {
             installerUrl: string;
             installerFileName: string;
             installCommand: string;
+        };
+        EventActor: {
+            /** Format: uuid */
+            identityId: null | string;
+            name: null | string;
+        };
+        EventChange: {
+            attribute: string;
+            attributeLabel: string;
+            old: null | string;
+            new: null | string;
+        };
+        EventSource: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            kind: string;
+        };
+        EventTarget: {
+            kind: null | string;
+            /** Format: uuid */
+            identityId: null | string;
+            /** Format: uuid */
+            resourceId: null | string;
+            class: null | string;
+            path: null | string;
+            name: null | string;
         };
         FileAuditPolicyRequest: {
             name: null | string;

@@ -11,6 +11,11 @@ public sealed class AuditorModule : IModule
 {
     public string Name => ModuleNames.Auditor;
 
+    /// <summary>Built from its first report on: "All file and folder activity" (File server).</summary>
+    public bool Built => true;
+
+    public IReadOnlyList<PermissionDefinition> Permissions => AuditorPermissions.All;
+
     public IReadOnlyList<ScheduleDefinition> Schedules { get; } = [new("auditor.partitions.ensure", Sink.PartitionsEnsureJob.JobType, "30 0 * * *", "UTC")];
 
     public void AddServices(IServiceCollection services, IConfiguration configuration)
@@ -21,5 +26,6 @@ public sealed class AuditorModule : IModule
 
     public void MapEndpoints(IEndpointRouteBuilder api)
     {
+        Events.EventsEndpoints.Map(api);
     }
 }
